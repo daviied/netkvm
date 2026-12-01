@@ -1,0 +1,11 @@
+#!/bin/sh
+set -e
+modprobe uinput 2>/dev/null || true
+modprobe vhci-hcd 2>/dev/null || echo "netkvm: vhci-hcd not available; USB/IP devices need linux-modules-extra-$(uname -r)"
+if command -v udevadm >/dev/null; then
+  udevadm control --reload-rules || true
+  udevadm trigger --sysname-match=uinput || true
+fi
+chmod 0440 /etc/sudoers.d/netkvm-client
+echo "NetKVM client installed. Start 'NetKVM Client' from the app menu (it also starts at login)."
+exit 0

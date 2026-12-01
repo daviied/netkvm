@@ -1,0 +1,286 @@
+//go:build linux
+
+package host
+
+import (
+	"crypto/rand"
+	"embed"
+	"encoding/hex"
+	"encoding/json"
+	"io/fs"
+	"net/http"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+//go:embed web
+var webFS embed.FS
+
+type webServer struct {
+	h        *Hub
+	mu       sync.Mutex
+	sessions map[string]time.Time
+}
+
+const sessionCookie = "netkvm_session"
+
+func (h *Hub) ServeWeb(addr string) error {
+	ws := &webServer{h: h, sessions: map[string]time.Time{}}
+	sub, _ := fs.Sub(webFS, "web")
+	mux := http.NewServeMux()
+	mux.Handle("/", http.FileServer(http.FS(sub)))
+	mux.HandleFunc("POST /api/login", ws.login)
+	mux.HandleFunc("POST /api/logout", ws.logout)
+	mux.HandleFunc("GET /api/state", ws.auth(ws.state))
+	mux.HandleFunc("POST /api/device", ws.auth(ws.device))
+	mux.HandleFunc("POST /api/switch", ws.auth(ws.switchAll))
+	mux.HandleFunc("POST /api/hotkeys", ws.auth(ws.hotkeys))
+	mux.HandleFunc("POST /api/password", ws.auth(ws.password))
+	mux.HandleFunc("POST /api/forget", ws.auth(ws.forget))
+	logf("web UI on %s", addr)
+	srv := &http.Server{Addr: addr, Handler: secHeaders(mux), ReadHeaderTimeout: 10 * time.Second}
+	return srv.ListenAndServe()
+}
+
+func secHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		next.ServeHTTP(w, r)
+	})
+}
+
+func writeJSON(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(v)
+}
+
+func readJSON(r *http.Request, v any) bool {
+	if !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
+		return false
+	}
+	return json.NewDecoder(http.MaxBytesReader(nil, r.Body, 1<<16)).Decode(v) == nil
+}
+
+func (ws *webServer) auth(fn http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		c, err := r.Cookie(sessionCookie)
+		ok := false
+		if err == nil {
+			ws.mu.Lock()
+			exp, found := ws.sessions[c.Value]
+			ok = found && time.Now().Before(exp)
+			ws.mu.Unlock()
+		}
+		if !ok {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		if r.Method == http.MethodPost && !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
+			http.Error(w, "bad content type", http.StatusBadRequest)
+			return
+		}
+		fn(w, r)
+	}
+}
+
+func (ws *webServer) login(w http.ResponseWriter, r *http.Request) {
+	var req struct{ Password string }
+	if !readJSON(r, &req) {
+		http.Error(w, "bad request", 400)
+		return
+	}
+	ws.h.mu.Lock()
+	ok := ws.h.cfg.CheckPassword(req.Password)
+	ws.h.mu.Unlock()
+	if !ok {
+		time.Sleep(time.Second)
+		http.Error(w, "wrong password", http.StatusUnauthorized)
+		return
+	}
+	b := make([]byte, 32)
+	rand.Read(b)
+	tok := hex.EncodeToString(b)
+	ws.mu.Lock()
+	for k, exp := range ws.sessions {
+		if time.Now().After(exp) {
+			delete(ws.sessions, k)
+		}
+	}
+	ws.sessions[tok] = time.Now().Add(30 * 24 * time.Hour)
+	ws.mu.Unlock()
+	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: tok, Path: "/", HttpOnly: true,
+		SameSite: http.SameSiteStrictMode, Secure: r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https",
+		MaxAge: 30 * 24 * 3600})
+	writeJSON(w, map[string]bool{"ok": true})
+}
+
+func (ws *webServer) logout(w http.ResponseWriter, r *http.Request) {
+	if c, err := r.Cookie(sessionCookie); err == nil {
+		ws.mu.Lock()
+		delete(ws.sessions, c.Value)
+		ws.mu.Unlock()
+	}
+	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", MaxAge: -1})
+	writeJSON(w, map[string]bool{"ok": true})
+}
+
+type webDevice struct {
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	VID        string `json:"vid"`
+	PID        string `json:"pid"`
+	Mode       string `json:"mode"`
+	CfgMode    string `json:"cfg_mode"`
+	Owner      string `json:"owner"`
+	Follow     bool   `json:"follow"`
+	AttachedTo string `json:"attached_to"`
+	Error      string `json:"error"`
+	Nodes      int    `json:"nodes"`
+}
+
+func (ws *webServer) state(w http.ResponseWriter, r *http.Request) {
+	h := ws.h
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var devs []webDevice
+	for _, d := range h.devices {
+		devs = append(devs, webDevice{ID: d.ID, Name: d.Name, VID: d.VID, PID: d.PID, Mode: d.Mode,
+			CfgMode: d.CfgMode, Owner: d.Owner, Follow: d.Follow, AttachedTo: d.attachedTo,
+			Error: d.bindErr, Nodes: len(d.readers)})
+	}
+	sort.Slice(devs, func(i, j int) bool { return devs[i].ID < devs[j].ID })
+	st := h.stateFor("")
+	writeJSON(w, map[string]any{
+		"devices":     devs,
+		"clients":     st.Clients,
+		"hotkeys":     h.cfg.Hotkeys,
+		"fingerprint": h.Fingerprint,
+		"client_port": h.cfg.ClientPort,
+	})
+}
+
+func (ws *webServer) device(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		ID     string  `json:"id"`
+		Owner  *string `json:"owner"`
+		Mode   *string `json:"mode"`
+		Follow *bool   `json:"follow"`
+		Name   *string `json:"name"`
+	}
+	if !readJSON(r, &req) {
+		http.Error(w, "bad request", 400)
+		return
+	}
+	h := ws.h
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	d := h.devices[req.ID]
+	if d == nil {
+		http.Error(w, "no such device", 404)
+		return
+	}
+	dc := h.devCfg(d.Key)
+	if req.Owner != nil {
+		h.setOwner(d, *req.Owner)
+	}
+	if req.Follow != nil {
+		d.Follow, dc.Follow = *req.Follow, *req.Follow
+	}
+	if req.Name != nil {
+		dc.Name = strings.TrimSpace(*req.Name)
+		if dc.Name != "" {
+			d.Name = dc.Name
+		}
+	}
+	if req.Mode != nil {
+		switch *req.Mode {
+		case "auto", "input", "usb", "ignore":
+			dc.Mode, d.CfgMode = *req.Mode, *req.Mode
+			if *req.Mode != "auto" && *req.Mode != d.Mode {
+				h.applyMode(d, *req.Mode)
+			}
+			if *req.Mode == "auto" {
+				d.seen = 0
+				h.applyMode(d, "pending")
+			}
+		}
+	}
+	h.markSave()
+	h.markDirty()
+	writeJSON(w, map[string]bool{"ok": true})
+}
+
+func (ws *webServer) switchAll(w http.ResponseWriter, r *http.Request) {
+	var req struct{ Target string }
+	if !readJSON(r, &req) {
+		http.Error(w, "bad request", 400)
+		return
+	}
+	ws.h.mu.Lock()
+	ws.h.switchAll(req.Target)
+	ws.h.mu.Unlock()
+	writeJSON(w, map[string]bool{"ok": true})
+}
+
+func (ws *webServer) hotkeys(w http.ResponseWriter, r *http.Request) {
+	var req []Hotkey
+	if !readJSON(r, &req) {
+		http.Error(w, "bad request", 400)
+		return
+	}
+	var clean []Hotkey
+	for _, hk := range req {
+		if len(hk.Keys) == 0 || len(hk.Keys) > 6 || hk.Target == "" {
+			continue
+		}
+		clean = append(clean, hk)
+	}
+	ws.h.mu.Lock()
+	ws.h.cfg.Hotkeys = clean
+	ws.h.markSave()
+	ws.h.mu.Unlock()
+	writeJSON(w, map[string]bool{"ok": true})
+}
+
+func (ws *webServer) password(w http.ResponseWriter, r *http.Request) {
+	var req struct{ Current, New string }
+	if !readJSON(r, &req) || len(req.New) < 4 {
+		http.Error(w, "new password too short", 400)
+		return
+	}
+	h := ws.h
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !h.cfg.CheckPassword(req.Current) {
+		http.Error(w, "current password is wrong", 403)
+		return
+	}
+	h.cfg.SetPassword(req.New)
+	h.markSave()
+	writeJSON(w, map[string]bool{"ok": true})
+}
+
+func (ws *webServer) forget(w http.ResponseWriter, r *http.Request) {
+	var req struct{ Name string }
+	if !readJSON(r, &req) {
+		http.Error(w, "bad request", 400)
+		return
+	}
+	h := ws.h
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var keep []string
+	for _, n := range h.cfg.KnownClients {
+		if n != req.Name {
+			keep = append(keep, n)
+		}
+	}
+	h.cfg.KnownClients = keep
+	h.markSave()
+	h.markDirty()
+	writeJSON(w, map[string]bool{"ok": true})
+}

@@ -1,0 +1,8 @@
+#!/bin/sh
+USER_NAME=$(stat -f%Su /dev/console)
+if [ -n "$USER_NAME" ] && [ "$USER_NAME" != root ]; then
+  USER_ID=$(id -u "$USER_NAME")
+  launchctl bootout "gui/$USER_ID" /Library/LaunchAgents/com.daviied.netkvm.plist 2>/dev/null || true
+  launchctl bootstrap "gui/$USER_ID" /Library/LaunchAgents/com.daviied.netkvm.plist 2>/dev/null || true
+fi
+exit 0

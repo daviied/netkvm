@@ -1,0 +1,31 @@
+:root{--bg:#0d1117;--card:#161b22;--line:#30363d;--fg:#e6edf3;--mut:#8b949e;--acc:#1f6feb;--ok:#3fb950;--bad:#f85149}
+@media (prefers-color-scheme:light){:root{--bg:#f6f8fa;--card:#fff;--line:#d0d7de;--fg:#1f2328;--mut:#656d76}}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--fg)}
+header{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:2}
+header h1{font-size:18px;margin:0;flex:1}
+main{max-width:1000px;margin:0 auto;padding:16px;display:grid;gap:16px}
+section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px}
+h2{font-size:15px;margin:0 0 10px;color:var(--mut);text-transform:uppercase;letter-spacing:.04em}
+table{width:100%;border-collapse:collapse}
+td,th{padding:8px 6px;border-top:1px solid var(--line);text-align:left;vertical-align:middle}
+th{color:var(--mut);font-weight:500;font-size:13px;border-top:0}
+button,select,input{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 10px}
+button{cursor:pointer}
+button.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+button.danger{color:var(--bad)}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--mut);margin-right:6px}
+.dot.on{background:var(--ok)}
+.mut{color:var(--mut);font-size:13px}
+.err{color:var(--bad);font-size:13px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.kbd{display:inline-block;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:1px 6px;margin:1px;font-size:13px;background:var(--bg)}
+.rec{outline:2px solid var(--acc)}
+#login{max-width:340px;margin:15vh auto;display:grid;gap:10px}
+.fp{font-family:ui-monospace,monospace;font-size:12px;word-break:break-all}
+@media (max-width:700px){
+  table.resp thead{display:none}
+  table.resp tr{display:grid;grid-template-columns:1fr;border-top:1px solid var(--line);padding:6px 0}
+  table.resp td{border:0;padding:4px 0}
+  table.resp td[data-l]::before{content:attr(data-l) ": ";color:var(--mut);font-size:13px}
+}

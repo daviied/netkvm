@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NetKVM Client</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><h1>NetKVM Client</h1><span id="ver" class="mut"></span></header>
+<main>
+  <section>
+    <h2>Status</h2>
+    <div class="row"><span id="dot" class="dot"></span><b id="status"></b></div>
+    <div id="err" class="err"></div>
+    <div id="inErr" class="err"></div>
+    <div id="fpBox" hidden style="margin-top:8px">
+      <div class="err">The host certificate changed. Only trust it if it matches the fingerprint in the host web UI.</div>
+      <div class="fp" id="newFp"></div>
+      <button class="pri" id="trust">Trust new fingerprint</button>
+    </div>
+    <p class="mut">Host fingerprint: <span class="fp" id="fp"></span></p>
+  </section>
+  <section>
+    <h2>Devices</h2>
+    <div class="row" style="margin-bottom:8px">
+      <button class="pri" id="takeAll">Take all (hotkey devices)</button>
+      <button id="releaseAll">Release all mine</button>
+    </div>
+    <table class="resp"><thead><tr><th>Device</th><th>Type</th><th>Now on</th><th></th></tr></thead><tbody id="devices"></tbody></table>
+    <p class="mut" id="usbNote"></p>
+  </section>
+  <section>
+    <h2>Settings</h2>
+    <div style="display:grid;gap:8px;max-width:460px">
+      <label>Host address (IP or name)<br><input id="host" placeholder="192.168.1.50" style="width:100%"></label>
+      <label>This computer's name<br><input id="name" style="width:100%"></label>
+      <label>Password<br><input id="pw" type="password" placeholder="(unchanged)" autocomplete="new-password" style="width:100%"></label>
+      <label>Mouse speed multiplier<br><input id="sens" type="number" step="0.1" min="0.1" max="10" style="width:100%"></label>
+      <label><input id="swap" type="checkbox"> Swap Alt and Win/Cmd keys</label>
+      <label id="usbipRow">usbip.exe path (blank = auto)<br><input id="usbip" style="width:100%"></label>
+      <div class="row"><button class="pri" id="save">Save</button><span id="saveMsg" class="mut"></span></div>
+    </div>
+  </section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

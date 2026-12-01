@@ -1,0 +1,2 @@
+# Let the logged-in desktop user create virtual input devices for NetKVM.
+KERNEL=="uinput", SUBSYSTEM=="misc", OPTIONS+="static_node=uinput", TAG+="uaccess", GROUP="input", MODE="0660"

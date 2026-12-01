@@ -1,0 +1,13 @@
+#!/bin/sh
+set -e
+mkdir -p /var/lib/netkvm
+chmod 700 /var/lib/netkvm
+modprobe usbip-host 2>/dev/null || echo "netkvm: could not load usbip-host; install linux-modules-extra-$(uname -r)"
+if [ -d /run/systemd/system ]; then
+  systemctl daemon-reload
+  systemctl enable netkvm-host.service >/dev/null
+  systemctl restart netkvm-host.service
+fi
+IP=$(hostname -I 2>/dev/null | awk '{print $1}')
+echo "NetKVM host installed. Web UI: http://${IP:-VM-IP}:8080 (default password: password)"
+exit 0

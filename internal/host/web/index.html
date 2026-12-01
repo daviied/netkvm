@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#1f6feb">
+<title>NetKVM Host</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="login" hidden>
+  <h1>NetKVM Host</h1>
+  <input id="pw" type="password" placeholder="Password" autocomplete="current-password">
+  <button class="pri" id="loginBtn">Log in</button>
+  <div class="err" id="loginErr"></div>
+</div>
+<div id="app" hidden>
+  <header>
+    <h1>NetKVM Host</h1>
+    <select id="switchSel" aria-label="Switch all devices"></select>
+    <button id="logout">Log out</button>
+  </header>
+  <main>
+    <section>
+      <h2>Computers</h2>
+      <table class="resp"><thead><tr><th>Name</th><th>Address</th><th>OS</th><th>USB/IP</th><th></th></tr></thead><tbody id="clients"></tbody></table>
+      <p class="mut">Clients appear here after they connect once. Name each client in its control panel.</p>
+    </section>
+    <section>
+      <h2>Devices</h2>
+      <table class="resp"><thead><tr><th>Device</th><th>Mode</th><th>Computer</th><th>Hotkey switch</th><th>Status</th></tr></thead><tbody id="devices"></tbody></table>
+      <p class="mut">Mode "input" = low-latency keyboard/mouse protocol. Mode "usb" = USB/IP passthrough. "auto" picks for you.</p>
+    </section>
+    <section>
+      <h2>Hotkeys</h2>
+      <table class="resp"><thead><tr><th>Key combo</th><th>Action</th><th></th></tr></thead><tbody id="hotkeys"></tbody></table>
+      <div class="row" style="margin-top:10px"><button id="addHk">Add hotkey</button><span class="mut">Click a combo, then press the keys. Hotkeys switch every device with "Hotkey switch" on.</span></div>
+    </section>
+    <section>
+      <h2>Security</h2>
+      <div class="row">
+        <input id="curPw" type="password" placeholder="Current password" autocomplete="current-password">
+        <input id="newPw" type="password" placeholder="New password" autocomplete="new-password">
+        <button id="pwBtn">Change password</button>
+        <span id="pwMsg" class="mut"></span>
+      </div>
+      <p class="mut">The same password is used by clients. Host TLS fingerprint (check it matches the client panel):</p>
+      <div class="fp" id="fp"></div>
+    </section>
+  </main>
+</div>
+<script src="keys.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

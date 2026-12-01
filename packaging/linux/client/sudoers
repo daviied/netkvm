@@ -1,0 +1,2 @@
+# NetKVM client: allow attaching/detaching USB/IP devices without a password.
+ALL ALL=(root) NOPASSWD: /usr/bin/netkvm-client usbip-attach *, /usr/bin/netkvm-client usbip-detach *
