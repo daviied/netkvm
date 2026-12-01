@@ -101,6 +101,8 @@ document.addEventListener('keydown', e => {
   if (e.code === 'Escape' && !recKeys.size) { recording = -1; renderHotkeys(); return; }
   const k = CODE_TO_EVDEV[e.code];
   if (!k) return;
+  const mods = [[e.ctrlKey, 29, 97], [e.shiftKey, 42, 54], [e.altKey, 56, 100], [e.metaKey, 125, 126]];
+  for (const [on, l, r] of mods) if (on && !recKeys.has(l) && !recKeys.has(r)) recKeys.add(l);
   recKeys.add(k); recHeld.add(k);
   renderHotkeys();
 }, true);

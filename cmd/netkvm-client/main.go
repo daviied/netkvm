@@ -7,12 +7,16 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 
 	"fyne.io/systray"
 	"github.com/daviied/netkvm/internal/client"
 )
 
 var version = "dev"
+
+// The tray (macOS AppKit, Windows message loop) must run on the main thread.
+func init() { runtime.LockOSThread() }
 
 func main() {
 	if len(os.Args) > 1 && subcommand(os.Args[1:]) {
