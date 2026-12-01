@@ -92,6 +92,20 @@ func (c *Client) ServeUI(ln net.Listener) error {
 		}
 		reply(w, map[string]bool{"ok": true})
 	}))
+	mux.HandleFunc("GET /api/update", api(func(w http.ResponseWriter, r *http.Request) { reply(w, c.UpdateStatus()) }))
+	mux.HandleFunc("POST /api/update", api(func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Action string }
+		json.NewDecoder(r.Body).Decode(&req)
+		switch req.Action {
+		case "check":
+			reply(w, c.CheckUpdate())
+		case "install":
+			go c.InstallUpdate()
+			reply(w, map[string]bool{"ok": true})
+		default:
+			http.Error(w, "bad action", 400)
+		}
+	}))
 	mux.HandleFunc("POST /api/trust", api(func(w http.ResponseWriter, r *http.Request) {
 		c.TrustNewFingerprint()
 		reply(w, map[string]bool{"ok": true})

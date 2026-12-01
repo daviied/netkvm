@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/daviied/netkvm/internal/proto"
+	"github.com/daviied/netkvm/internal/update"
 )
 
 func logf(f string, a ...any) { log.Printf(f, a...) }
@@ -39,6 +40,11 @@ type Client struct {
 	state      proto.State
 	kick       chan struct{}
 	OnChange   func()
+
+	upd     *update.Checker
+	motion  motionState
+	link    string // "ethernet" or "wifi"
+	udpLast time.Time
 }
 
 func New(cfg *Config) *Client {
@@ -177,9 +183,10 @@ func (c *Client) session(cfg Config) error {
 	c.mu.Unlock()
 
 	usbOK, _ := usbSupported(cfg.USBIPPath)
+	wifi := wantWiFi(cfg.NetMode, addr)
 	hello, _ := proto.JSONFrame(proto.MsgHello, proto.Hello{
 		Proto: proto.ProtoVersion, Name: cfg.Name, Password: cfg.Password,
-		OS: runtime.GOOS, Version: Version, USB: usbOK,
+		OS: runtime.GOOS, Version: Version, USB: usbOK, WiFi: wifi,
 	})
 	if _, err := conn.Write(hello); err != nil {
 		return err
@@ -196,11 +203,21 @@ func (c *Client) session(cfg Config) error {
 		return fmt.Errorf("host: %s", w.Error)
 	}
 	host, _, _ := net.SplitHostPort(addr)
+	c.resetMotion()
+	c.mu.Lock()
+	c.link = "ethernet"
+	if wifi && len(w.UDPKey) == 32 {
+		c.link = "wifi"
+	}
+	c.mu.Unlock()
 	c.setStatus(true, "connected to "+addr, "")
-	logf("connected to %s as %s", addr, w.Name)
+	logf("connected to %s as %s (link %s)", addr, w.Name, c.link)
 
 	stop := make(chan struct{})
 	defer close(stop)
+	if c.link == "wifi" {
+		go c.runUDP(addr, w.UDPKey, w.UDPSession, stop)
+	}
 	go func() {
 		t := time.NewTicker(3 * time.Second)
 		defer t.Stop()
@@ -241,6 +258,10 @@ func (c *Client) session(cfg Config) error {
 		case proto.MsgWheel:
 			if inj != nil && len(p) >= 4 {
 				inj.Wheel(proto.I16(p), proto.I16(p[2:]))
+			}
+		case proto.MsgMotionSync:
+			if seq, m, ok := proto.ParseSync(p); ok {
+				c.applyMotion(seq, m)
 			}
 		case proto.MsgPing:
 			c.write(proto.Frame(proto.MsgPong, nil))
@@ -302,6 +323,8 @@ type Snapshot struct {
 	USBErrors    map[string]string `json:"usb_errors"`
 	Settings     PublicSettings    `json:"settings"`
 	Version      string            `json:"version"`
+	Link         string            `json:"link"`
+	UDPActive    bool              `json:"udp_active"`
 	OS           string            `json:"os"`
 }
 
@@ -312,6 +335,8 @@ type PublicSettings struct {
 	Sensitivity float64 `json:"sensitivity"`
 	SwapAltCmd  bool    `json:"swap_alt_cmd"`
 	USBIPPath   string  `json:"usbip_path"`
+	NetMode     string  `json:"net_mode"`
+	AutoUpdate  bool    `json:"auto_update"`
 }
 
 func (c *Client) Snapshot() Snapshot {
@@ -322,9 +347,10 @@ func (c *Client) Snapshot() Snapshot {
 		Connected: c.connected, Status: c.status, Error: c.lastErr, InputError: c.injErr,
 		ServerFP: c.serverFP, PinnedFP: c.cfg.Fingerprint, FPMismatch: c.fpMismatch,
 		State: c.state, USBSupported: ok, USBReason: reason, USBErrors: c.usb.Errors(),
-		Version: Version, OS: runtime.GOOS,
+		Version: Version, OS: runtime.GOOS, Link: c.link, UDPActive: time.Since(c.udpLast) < 3*time.Second,
 		Settings: PublicSettings{Host: c.cfg.Host, Name: c.cfg.Name, HasPassword: c.cfg.Password != "",
-			Sensitivity: c.cfg.Sensitivity, SwapAltCmd: c.cfg.SwapAltCmd, USBIPPath: c.cfg.USBIPPath},
+			Sensitivity: c.cfg.Sensitivity, SwapAltCmd: c.cfg.SwapAltCmd, USBIPPath: c.cfg.USBIPPath,
+			NetMode: c.cfg.NetMode, AutoUpdate: c.cfg.AutoUpdate},
 	}
 }
 
@@ -335,6 +361,8 @@ type SettingsUpdate struct {
 	Sensitivity *float64 `json:"sensitivity"`
 	SwapAltCmd  *bool    `json:"swap_alt_cmd"`
 	USBIPPath   *string  `json:"usbip_path"`
+	NetMode     *string  `json:"net_mode"`
+	AutoUpdate  *bool    `json:"auto_update"`
 }
 
 func (c *Client) UpdateSettings(u SettingsUpdate) error {
@@ -358,6 +386,16 @@ func (c *Client) UpdateSettings(u SettingsUpdate) error {
 	}
 	if u.SwapAltCmd != nil {
 		c.cfg.SwapAltCmd = *u.SwapAltCmd
+	}
+	if u.NetMode != nil && *u.NetMode != c.cfg.NetMode {
+		switch *u.NetMode {
+		case "auto", "wifi", "ethernet":
+			c.cfg.NetMode = *u.NetMode
+			reconnect = true
+		}
+	}
+	if u.AutoUpdate != nil {
+		c.cfg.AutoUpdate = *u.AutoUpdate
 	}
 	if u.USBIPPath != nil {
 		c.cfg.USBIPPath = strings.TrimSpace(*u.USBIPPath)

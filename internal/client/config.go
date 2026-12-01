@@ -16,6 +16,8 @@ type Config struct {
 	Sensitivity float64 `json:"sensitivity"`
 	SwapAltCmd  bool    `json:"swap_alt_cmd"`
 	USBIPPath   string  `json:"usbip_path"`
+	NetMode     string  `json:"net_mode"` // auto, wifi, ethernet
+	AutoUpdate  bool    `json:"auto_update"`
 	UIPort      int     `json:"ui_port"`
 	Token       string  `json:"token"` // local control panel token
 }
@@ -31,7 +33,7 @@ func ConfigDir() string {
 func ConfigPath() string { return filepath.Join(ConfigDir(), "client.json") }
 
 func LoadConfig() *Config {
-	c := &Config{Sensitivity: 1, UIPort: 24851}
+	c := &Config{Sensitivity: 1, UIPort: 24851, AutoUpdate: true}
 	if b, err := os.ReadFile(ConfigPath()); err == nil {
 		json.Unmarshal(b, c)
 	}
@@ -40,6 +42,9 @@ func LoadConfig() *Config {
 	}
 	if c.Sensitivity <= 0 {
 		c.Sensitivity = 1
+	}
+	if c.NetMode == "" {
+		c.NetMode = "auto"
 	}
 	if c.UIPort == 0 {
 		c.UIPort = 24851

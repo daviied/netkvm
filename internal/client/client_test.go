@@ -117,3 +117,18 @@ func TestFingerprintMismatch(t *testing.T) {
 		t.Fatalf("err=%v mismatch=%v", err, c.fpMismatch)
 	}
 }
+
+func TestApplyMotionLossAndOrder(t *testing.T) {
+	raw := &fakeRaw{}
+	c := &Client{}
+	c.inj = &Injector{raw: raw, keys: map[uint16]bool{}, btns: map[uint16]bool{}, sens: 1, mappedKy: map[uint16]uint16{}}
+	c.applyMotion(1, proto.Motion{X: 5, Y: 1})
+	// seq 2 lost; seq 3 carries totals, so nothing is lost
+	c.applyMotion(3, proto.Motion{X: 12, Y: 3, WV: 120})
+	c.applyMotion(2, proto.Motion{X: 8, Y: 2}) // late duplicate: ignored
+	c.applyMotion(3, proto.Motion{X: 12, Y: 3, WV: 120})
+	want := "[move 5 1 move 7 2 wheel 120 0]"
+	if got := fmt.Sprint(raw.get()); got != want {
+		t.Fatalf("got %s want %s", got, want)
+	}
+}

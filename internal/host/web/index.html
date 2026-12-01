@@ -40,6 +40,21 @@
       <div class="row" style="margin-top:10px"><button id="addHk">Add hotkey</button><span class="mut">Click a combo, then press the keys. Hotkeys switch every device with "Hotkey switch" on.</span></div>
     </section>
     <section>
+      <h2>Logitech devices</h2>
+      <div id="logi" class="cards"></div>
+      <div class="row" style="margin-top:10px"><button id="logiRefresh">Refresh</button><span id="logiMsg" class="mut"></span></div>
+      <p class="mut">Settings are stored on the host and sent to the device each time it connects. Remapped buttons and gestures run on the host, so they work on every computer.</p>
+    </section>
+    <section>
+      <h2>Updates</h2>
+      <div class="row"><span>Version <b id="ver"></b></span><span id="updMsg" class="mut"></span></div>
+      <div class="row" style="margin-top:8px">
+        <button id="updCheck">Check now</button>
+        <button id="updInstall" class="pri" hidden>Install update</button>
+        <label><input id="updAuto" type="checkbox"> Install updates automatically</label>
+      </div>
+    </section>
+    <section>
       <h2>Security</h2>
       <div class="row">
         <input id="curPw" type="password" placeholder="Current password" autocomplete="current-password">

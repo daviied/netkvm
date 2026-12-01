@@ -4,12 +4,14 @@ package host
 
 import (
 	"log"
+	"net"
 	"sort"
 	"sync"
 	"time"
 
 	"github.com/daviied/netkvm/internal/keys"
 	"github.com/daviied/netkvm/internal/proto"
+	"github.com/daviied/netkvm/internal/update"
 )
 
 func logf(f string, a ...any) { log.Printf(f, a...) }
@@ -31,7 +33,8 @@ type Device struct {
 	sentBtns map[uint16]bool
 
 	// usb mode
-	bound      bool
+	bound      bool // bound to usbip-host now
+	importing  bool // a client import is binding it
 	unbinding  bool
 	bindErr    string
 	attachedTo string // client name
@@ -49,19 +52,25 @@ type Hub struct {
 	swallowed   map[uint16]bool
 	dirty       chan struct{}
 	saveCh      chan struct{}
+	udp         *net.UDPConn
+	udpSessions map[uint64]*clientConn
+	upd         *update.Checker
+	logi        *logiMgr
+	Version     string
 	Fingerprint string
 }
 
 func NewHub(cfg *Config, cfgPath string) *Hub {
 	return &Hub{
-		cfg:       cfg,
-		cfgPath:   cfgPath,
-		clients:   map[string]*clientConn{},
-		devices:   map[string]*Device{},
-		pressed:   map[uint16]bool{},
-		swallowed: map[uint16]bool{},
-		dirty:     make(chan struct{}, 1),
-		saveCh:    make(chan struct{}, 1),
+		cfg:         cfg,
+		cfgPath:     cfgPath,
+		clients:     map[string]*clientConn{},
+		devices:     map[string]*Device{},
+		pressed:     map[uint16]bool{},
+		swallowed:   map[uint16]bool{},
+		udpSessions: map[uint64]*clientConn{},
+		dirty:       make(chan struct{}, 1),
+		saveCh:      make(chan struct{}, 1),
 	}
 }
 
@@ -189,18 +198,23 @@ func (h *Hub) scan() {
 				}
 			}
 		case "usb":
-			if !d.bound && d.bindErr == "" {
-				if err := usbipBind(id); err != nil {
-					d.bindErr = err.Error()
-					logf("%v", err)
-				} else {
-					d.bound = true
-				}
-				changed = true
-			}
-			if d.attachedTo != "" && usbipStatus(id) != usbipUsed {
+			// The device stays on its normal driver until a client imports
+			// it. Some devices (e.g. the HP Prime) reset when nobody polls
+			// them, so binding early makes them drop off the bus.
+			st := usbipStatus(id)
+			d.bound = u.Driver == "usbip-host"
+			if d.attachedTo != "" && st != usbipUsed && !d.importing {
 				d.attachedTo, d.attachedIP = "", ""
 				changed = true
+			}
+			if d.bound && st != usbipUsed && !d.importing && !d.unbinding && d.attachedTo == "" {
+				d.unbinding = true
+				go func(d *Device, id string) {
+					usbipUnbind(id)
+					h.mu.Lock()
+					d.unbinding = false
+					h.mu.Unlock()
+				}(d, id)
 			}
 		}
 	}
@@ -296,17 +310,8 @@ func (h *Hub) handleInput(d *Device, r *nodeReader, evs []rawEvent) {
 			if ev.Code != 0 {
 				continue
 			}
-			c := h.clients[d.Owner]
-			if c != nil {
-				for r.dx != 0 || r.dy != 0 {
-					x, y := clamp16(r.dx), clamp16(r.dy)
-					c.send(proto.PairFrame(proto.MsgMove, x, y))
-					r.dx -= int32(x)
-					r.dy -= int32(y)
-				}
-				if r.wv != 0 || r.wh != 0 {
-					c.send(proto.PairFrame(proto.MsgWheel, clamp16(r.wv), clamp16(r.wh)))
-				}
+			if c := h.clients[d.Owner]; c != nil && (r.dx != 0 || r.dy != 0 || r.wv != 0 || r.wh != 0) {
+				h.sendMotion(c, r.dx, r.dy, r.wv, r.wh)
 			}
 			r.dx, r.dy, r.wv, r.wh = 0, 0, 0, 0
 		}
@@ -367,6 +372,9 @@ func (h *Hub) handleKey(d *Device, ev rawEvent) {
 
 func (h *Hub) handleButton(d *Device, ev rawEvent) {
 	c := h.clients[d.Owner]
+	if c != nil {
+		c.syncMotion()
+	}
 	if ev.Value == 1 {
 		if c != nil {
 			c.send(proto.KeyFrame(proto.MsgButton, ev.Code, 1))
@@ -496,7 +504,7 @@ func (h *Hub) usbOwnedByIP(ip string, _ bool) []string {
 	defer h.mu.Unlock()
 	var ids []string
 	for _, d := range h.devices {
-		if d.Mode != "usb" || !d.bound {
+		if d.Mode != "usb" {
 			continue
 		}
 		if c := h.clients[d.Owner]; c != nil && c.ip == ip {

@@ -30,7 +30,7 @@ const (
 )
 
 func (h *Hub) ServeUSBIP(addr string) error {
-	ln, err := net.Listen("tcp", addr)
+	ln, err := h.listenTCP(addr)
 	if err != nil {
 		return err
 	}
@@ -42,6 +42,49 @@ func (h *Hub) ServeUSBIP(addr string) error {
 		}
 		go h.handleUSBIP(c.(*net.TCPConn))
 	}
+}
+
+// prepareImport binds a device to usbip-host for an import.
+func (h *Hub) prepareImport(busid string) bool {
+	h.mu.Lock()
+	d := h.devices[busid]
+	if d == nil || d.importing {
+		h.mu.Unlock()
+		return false
+	}
+	d.importing = true
+	h.mu.Unlock()
+	for i := 0; i < 80; i++ { // wait for a running unbind to finish
+		h.mu.Lock()
+		busy := d.unbinding
+		h.mu.Unlock()
+		if !busy {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if err := usbipBind(busid); err != nil {
+		logf("%v", err)
+		h.mu.Lock()
+		d.bindErr = err.Error()
+		h.mu.Unlock()
+		return false
+	}
+	for i := 0; i < 80 && usbipStatus(busid) != usbipAvail; i++ {
+		time.Sleep(25 * time.Millisecond)
+	}
+	h.mu.Lock()
+	d.bound, d.bindErr = true, ""
+	h.mu.Unlock()
+	return true
+}
+
+func (h *Hub) endImport(busid string) {
+	h.mu.Lock()
+	if d := h.devices[busid]; d != nil {
+		d.importing = false
+	}
+	h.mu.Unlock()
 }
 
 func usbSpeed(busid string) uint32 {
@@ -143,6 +186,10 @@ func (h *Hub) handleUSBIP(c *net.TCPConn) {
 			if id == busid {
 				ok = true
 			}
+		}
+		if ok {
+			ok = h.prepareImport(busid)
+			defer h.endImport(busid)
 		}
 		if !ok || usbipStatus(busid) != usbipAvail {
 			logf("USB/IP import of %s from %s refused", busid, ip)

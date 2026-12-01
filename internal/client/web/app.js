@@ -21,6 +21,7 @@ function render() {
   $('ver').textContent = 'v' + S.version + ' · ' + S.os;
   $('dot').className = 'dot' + (S.connected ? ' on' : '');
   $('status').textContent = S.status;
+  $('link').textContent = S.connected ? (S.link === 'wifi' ? '· Wi-Fi mode' + (S.udp_active ? ' (UDP active)' : ' (UDP not active yet)') : '· Ethernet mode') : '';
   $('err').textContent = S.error || '';
   $('inErr').textContent = S.input_error ? 'Input injection: ' + S.input_error : '';
   $('fp').textContent = S.pinned_fp || '(not yet pinned)';
@@ -49,10 +50,25 @@ function render() {
     loaded = true;
     const s = S.settings;
     $('host').value = s.host; $('name').value = s.name; $('sens').value = s.sensitivity;
-    $('swap').checked = s.swap_alt_cmd; $('usbip').value = s.usbip_path;
+    $('updAuto').checked = s.auto_update;
+    $('swap').checked = s.swap_alt_cmd; $('net').value = s.net_mode || 'auto'; $('usbip').value = s.usbip_path;
     $('pw').placeholder = s.has_password ? '(unchanged)' : 'Host password';
   }
 }
+function renderUpdate(u) {
+  if (!u) return;
+  $('updInstall').hidden = !u.available || u.installing;
+  $('updAutoLbl').textContent = u.auto_silent ? 'Install updates automatically' : 'Check for updates automatically (installing asks for your password)';
+  let m = u.installing ? 'Installing ' + u.latest + '...' : u.available ? 'Update available: ' + u.latest : u.latest ? 'Up to date (' + u.current + ')' : 'Version ' + u.current + ' - not checked yet';
+  if (u.error) m += ' - ' + u.error;
+  $('updMsg').textContent = m;
+}
+async function refreshUpdate() {
+  const r = await fetch('/api/update'); if (r.ok) renderUpdate(await r.json());
+}
+$('updCheck').onclick = () => post('update', { action: 'check' }).then(renderUpdate);
+$('updInstall').onclick = () => post('update', { action: 'install' }).then(refreshUpdate);
+$('updAuto').onchange = e => post('settings', { auto_update: e.target.checked });
 async function refresh() {
   const r = await fetch('/api/status');
   if (!r.ok) return;
@@ -63,9 +79,10 @@ $('releaseAll').onclick = () => req('release_all');
 $('trust').onclick = () => post('trust', {}).then(refresh);
 $('save').onclick = async () => {
   const body = { host: $('host').value, name: $('name').value, sensitivity: parseFloat($('sens').value) || 1,
-    swap_alt_cmd: $('swap').checked, usbip_path: $('usbip').value };
+    swap_alt_cmd: $('swap').checked, net_mode: $('net').value, usbip_path: $('usbip').value };
   if ($('pw').value) body.password = $('pw').value;
   try { await post('settings', body); $('pw').value = ''; $('saveMsg').textContent = 'Saved.'; loaded = false; refresh(); }
   catch (e) { $('saveMsg').textContent = e.message; }
 };
 refresh(); setInterval(refresh, 1500);
+refreshUpdate(); setInterval(refreshUpdate, 5000);

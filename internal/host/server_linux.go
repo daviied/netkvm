@@ -27,6 +27,7 @@ import (
 type clientConn struct {
 	name, os, ip string
 	usb          bool
+	wifi         *wifiState // nil unless the client asked for Wi-Fi mode
 	conn         net.Conn
 	out          chan []byte
 	closed       chan struct{}
@@ -112,7 +113,7 @@ func Fingerprint(der []byte) string {
 }
 
 func (h *Hub) ServeClients(addr string, cert tls.Certificate) error {
-	ln, err := net.Listen("tcp", addr)
+	ln, err := h.listenTCP(addr)
 	if err != nil {
 		return err
 	}
@@ -169,12 +170,27 @@ func (h *Hub) handleClient(conn *tls.Conn) {
 	c := &clientConn{name: name, os: hello.OS, ip: ip, usb: hello.USB, conn: conn,
 		out: make(chan []byte, 8192), closed: make(chan struct{})}
 
+	welcome := proto.Welcome{OK: true, Name: name}
+	if hello.WiFi {
+		w, key, err := newWiFiState()
+		if err == nil {
+			c.wifi = w
+			welcome.UDPKey, welcome.UDPSession = key, w.session
+		}
+	}
+
 	h.mu.Lock()
 	if old := h.clients[name]; old != nil {
 		old.conn.Close()
 		close(old.closed)
+		if old.wifi != nil {
+			delete(h.udpSessions, old.wifi.session)
+		}
 	}
 	h.clients[name] = c
+	if c.wifi != nil {
+		h.udpSessions[c.wifi.session] = c
+	}
 	known := false
 	for _, n := range h.cfg.KnownClients {
 		known = known || n == name
@@ -183,15 +199,18 @@ func (h *Hub) handleClient(conn *tls.Conn) {
 		h.cfg.KnownClients = append(h.cfg.KnownClients, name)
 		h.markSave()
 	}
-	wf, _ := proto.JSONFrame(proto.MsgWelcome, proto.Welcome{OK: true, Name: name})
+	wf, _ := proto.JSONFrame(proto.MsgWelcome, welcome)
 	c.out <- wf
 	sf, _ := proto.JSONFrame(proto.MsgState, h.stateFor(name))
 	c.out <- sf
 	h.markDirty()
 	h.mu.Unlock()
-	logf("client %s connected from %s (%s)", name, ip, hello.OS)
+	logf("client %s connected from %s (%s, wifi=%v)", name, ip, hello.OS, hello.WiFi)
 
 	go c.writer()
+	if c.wifi != nil {
+		go h.udpSender(c)
+	}
 	go func() {
 		t := time.NewTicker(2 * time.Second)
 		defer t.Stop()
@@ -224,6 +243,9 @@ func (h *Hub) handleClient(conn *tls.Conn) {
 	if h.clients[name] == c {
 		delete(h.clients, name)
 		close(c.closed)
+		if c.wifi != nil {
+			delete(h.udpSessions, c.wifi.session)
+		}
 		for _, d := range h.devices {
 			if d.Owner == name {
 				clear(d.sentKeys)

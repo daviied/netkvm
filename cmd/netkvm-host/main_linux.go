@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/daviied/netkvm/internal/hidpp"
 	"github.com/daviied/netkvm/internal/host"
 )
 
@@ -20,6 +21,10 @@ func main() {
 	flag.Parse()
 	if *showVer {
 		fmt.Println(version)
+		return
+	}
+	if flag.Arg(0) == "hidpp-dump" {
+		hidpp.Dump(os.Stdout)
 		return
 	}
 	log.SetFlags(log.LstdFlags)
@@ -38,8 +43,12 @@ func main() {
 	log.Printf("NetKVM host %s, TLS fingerprint %s", version, fp)
 	h := host.NewHub(cfg, cfgPath)
 	h.Fingerprint = fp
+	h.Version = version
+	h.StartUpdater(version)
+	h.StartLogitech()
 	go func() { log.Fatal(h.ServeClients(fmt.Sprintf(":%d", cfg.ClientPort), cert)) }()
 	go func() { log.Fatal(h.ServeUSBIP(":3240")) }()
+	go func() { log.Fatal(h.ServeUDP(fmt.Sprintf(":%d", cfg.ClientPort))) }()
 	go func() { log.Fatal(h.ServeWeb(fmt.Sprintf(":%d", cfg.WebPort))) }()
 	h.Run()
 }

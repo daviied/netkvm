@@ -39,6 +39,31 @@ type Config struct {
 	Hotkeys      []Hotkey              `json:"hotkeys"`
 	Devices      map[string]*DeviceCfg `json:"devices"`
 	KnownClients []string              `json:"known_clients"`
+	AutoUpdate   bool                  `json:"auto_update"`
+	TCPMSS       int                   `json:"tcp_mss"`            // max TCP segment size; keeps USB/IP working over VPNs (0 = default)
+	Logitech     map[string]*LogiCfg   `json:"logitech,omitempty"` // by device name
+}
+
+// LogiCfg holds settings for one Logitech device. Zero/nil = leave as is.
+type LogiCfg struct {
+	DPI            int                   `json:"dpi,omitempty"`
+	SmartShiftMode int                   `json:"smartshift_mode,omitempty"`      // 1 free spin, 2 ratchet
+	SmartShiftThr  int                   `json:"smartshift_threshold,omitempty"` // 1-50 auto switch, 255 off
+	WheelInvert    *bool                 `json:"wheel_invert,omitempty"`
+	ThumbInvert    *bool                 `json:"thumb_invert,omitempty"`
+	BacklightMode  int                   `json:"backlight_mode,omitempty"` // 255 off, 1 auto, 3 manual
+	BacklightLevel int                   `json:"backlight_level,omitempty"`
+	FnSwap         *bool                 `json:"fn_swap,omitempty"`
+	Buttons        map[string]LogiAction `json:"buttons,omitempty"` // control id ("0053") or gesture_tap/up/down/left/right
+}
+
+// LogiAction is what a remapped button does. The host runs it, so it works
+// the same on every computer.
+type LogiAction struct {
+	Type   string   `json:"type"`             // button, keys, switch
+	Button uint16   `json:"button,omitempty"` // Linux BTN_* code
+	Keys   []uint16 `json:"keys,omitempty"`
+	Target string   `json:"target,omitempty"` // computer name, @next, @prev
 }
 
 func hashPassword(pw, saltHex string) string {
@@ -62,6 +87,8 @@ func (c *Config) CheckPassword(pw string) bool {
 func defaultConfig() *Config {
 	c := &Config{
 		ClientPort: 24850,
+		AutoUpdate: true,
+		TCPMSS:     1300,
 		WebPort:    8080,
 		Devices:    map[string]*DeviceCfg{},
 		Hotkeys: []Hotkey{

@@ -83,6 +83,35 @@ Hotkeys are detected on the host, so they work no matter which computer has the 
 
 Tip: set a keyboard to `usb` if you need it at a Windows login/UAC screen (see limits).
 
+USB devices stay on their normal host driver until a client imports them. Some devices (for example the HP Prime calculator) reset when nobody polls them, so they are bound to USB/IP only at import time and returned when the client lets go.
+
+## Wi-Fi mode
+
+Clients on Wi-Fi get mouse movement over UDP (encrypted with AES-256-GCM; the key comes over the TLS link). Each packet carries running totals, so a lost packet never loses movement, and the host sends each update a few times. Clicks and keys stay on TCP. The client also pings the host often to keep the Wi-Fi radio awake.
+
+Client control panel → *Network*: **Auto** (Wi-Fi mode when the route to the host uses a wireless adapter), **Wi-Fi**, or **Ethernet**.
+
+## Updates
+
+The host and clients check GitHub releases every 6 hours (each release has a `SHA256SUMS` file; downloads that do not match are refused).
+
+- Host and Windows client: install automatically (turn off in the web UI / control panel).
+- macOS and Linux clients: show *Install update* in the tray and control panel; installing asks for your password.
+
+## Logitech devices
+
+The host web UI → *Logitech devices* changes settings on HID++ mice and keyboards (MX Master, MX Mechanical, etc.) through their Unifying/Bolt receiver, like Logi Options:
+
+- Battery, firmware, DPI, SmartShift (auto / ratchet / free spin + sensitivity), scroll and thumb-wheel direction
+- Keyboard backlight (off / automatic / manual level) and Fn-key mode
+- Button remap and gestures (hold the gesture button and move up/down/left/right, or press it). Actions: mouse buttons, key combos, or switch computer. The host runs them, so they work on every computer.
+
+Settings are saved on the host and re-applied each time a device wakes or reconnects. The receiver must be in `input` mode. Keyboards without HID++ (for example the original Keychron K6) have no settings here.
+
+## VPN / remote clients
+
+USB/IP and the control link work over VPNs. The host limits TCP segments to 1300 bytes (`tcp_mss` in `/var/lib/netkvm/config.json`) so large packets are not dropped on links with a small MTU. If a VPN still stalls, enable MSS clamping on the VPN router.
+
 ## Security
 
 - Client ↔ host traffic is TLS 1.3. Clients authenticate with the host password and pin the host certificate (trust on first use).

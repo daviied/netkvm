@@ -39,9 +39,16 @@ func (h *Hub) ServeWeb(addr string) error {
 	mux.HandleFunc("POST /api/hotkeys", ws.auth(ws.hotkeys))
 	mux.HandleFunc("POST /api/password", ws.auth(ws.password))
 	mux.HandleFunc("POST /api/forget", ws.auth(ws.forget))
+	mux.HandleFunc("POST /api/update", ws.auth(ws.updateAction))
+	mux.HandleFunc("GET /api/logi", ws.auth(ws.logiList))
+	mux.HandleFunc("POST /api/logi", ws.auth(ws.logiSave))
 	logf("web UI on %s", addr)
 	srv := &http.Server{Addr: addr, Handler: secHeaders(mux), ReadHeaderTimeout: 10 * time.Second}
-	return srv.ListenAndServe()
+	ln, err := h.listenTCP(addr)
+	if err != nil {
+		return err
+	}
+	return srv.Serve(ln)
 }
 
 func secHeaders(next http.Handler) http.Handler {
@@ -145,6 +152,7 @@ type webDevice struct {
 
 func (ws *webServer) state(w http.ResponseWriter, r *http.Request) {
 	h := ws.h
+	upd := h.updStatus() // takes h.mu itself
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	var devs []webDevice
@@ -160,6 +168,8 @@ func (ws *webServer) state(w http.ResponseWriter, r *http.Request) {
 		"clients":     st.Clients,
 		"hotkeys":     h.cfg.Hotkeys,
 		"fingerprint": h.Fingerprint,
+		"version":     h.Version,
+		"update":      upd,
 		"client_port": h.cfg.ClientPort,
 	})
 }
@@ -284,4 +294,63 @@ func (ws *webServer) forget(w http.ResponseWriter, r *http.Request) {
 	h.markSave()
 	h.markDirty()
 	writeJSON(w, map[string]bool{"ok": true})
+}
+
+func (h *Hub) updStatus() any {
+	if h.upd == nil {
+		return nil
+	}
+	return h.upd.Status()
+}
+
+func (ws *webServer) logiList(w http.ResponseWriter, r *http.Request) {
+	if ws.h.logi == nil {
+		writeJSON(w, LogiList{Devices: []*LogiInfo{}})
+		return
+	}
+	writeJSON(w, ws.h.logi.List(r.URL.Query().Get("fresh") == "1"))
+}
+
+func (ws *webServer) logiSave(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		ID       string   `json:"id"`
+		Settings *LogiCfg `json:"settings"`
+	}
+	if !readJSON(r, &req) || req.Settings == nil || ws.h.logi == nil {
+		http.Error(w, "bad request", 400)
+		return
+	}
+	inf, err := ws.h.logi.Save(req.ID, req.Settings)
+	if err != nil {
+		http.Error(w, err.Error(), 400)
+		return
+	}
+	writeJSON(w, inf)
+}
+
+func (ws *webServer) updateAction(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Action string `json:"action"` // check, install, auto
+		Auto   bool   `json:"auto"`
+	}
+	if !readJSON(r, &req) || ws.h.upd == nil {
+		http.Error(w, "bad request", 400)
+		return
+	}
+	u := ws.h.upd
+	switch req.Action {
+	case "check":
+		writeJSON(w, u.Check())
+	case "install":
+		go u.InstallNow()
+		writeJSON(w, map[string]bool{"ok": true})
+	case "auto":
+		ws.h.mu.Lock()
+		ws.h.cfg.AutoUpdate = req.Auto
+		ws.h.markSave()
+		ws.h.mu.Unlock()
+		writeJSON(w, u.Status())
+	default:
+		http.Error(w, "bad action", 400)
+	}
 }

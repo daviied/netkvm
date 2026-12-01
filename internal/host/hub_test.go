@@ -138,3 +138,77 @@ func TestForwardAndHotkey(t *testing.T) {
 		t.Fatalf("bravo got %d %v", typ, p)
 	}
 }
+
+func TestWiFiMotionOverUDP(t *testing.T) {
+	h, addr := startHub(t)
+	go h.ServeUDP(addr)
+	time.Sleep(50 * time.Millisecond)
+	c, err := tls.Dial("tcp", addr, &tls.Config{InsecureSkipVerify: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, _ := proto.JSONFrame(proto.MsgHello, proto.Hello{Proto: proto.ProtoVersion, Name: "wifi", Password: "password", WiFi: true})
+	c.Write(f)
+	c.SetReadDeadline(time.Now().Add(5 * time.Second))
+	_, p, err := proto.ReadFrame(c, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var w proto.Welcome
+	json.Unmarshal(p, &w)
+	if len(w.UDPKey) != 32 {
+		t.Fatalf("no udp key: %+v", w)
+	}
+	aead, _ := proto.NewAEAD(w.UDPKey)
+	ua, _ := net.ResolveUDPAddr("udp", addr)
+	uc, _ := net.DialUDP("udp", nil, ua)
+	uc.Write(proto.SealPing(aead, w.UDPSession, 1))
+	time.Sleep(100 * time.Millisecond)
+
+	d := &Device{ID: "1-2", Key: "m", Name: "mouse", Mode: "input", Owner: "wifi", Follow: true,
+		readers: map[string]*nodeReader{}, sentKeys: map[uint16]bool{}, sentBtns: map[uint16]bool{}}
+	h.mu.Lock()
+	h.devices[d.ID] = d
+	h.mu.Unlock()
+	r := &nodeReader{}
+	h.handleInput(d, r, []rawEvent{{evRel, relX, 10}, {evSyn, 0, 0}})
+	h.handleInput(d, r, []rawEvent{{evRel, relY, -4}, {evSyn, 0, 0}})
+
+	uc.SetReadDeadline(time.Now().Add(2 * time.Second))
+	buf := make([]byte, 1500)
+	var last proto.Motion
+	for last.X != 10 || last.Y != -4 {
+		n, err := uc.Read(buf)
+		if err != nil {
+			t.Fatalf("udp read: %v (last %+v)", err, last)
+		}
+		_, m, err := proto.OpenMotion(aead, buf[:n])
+		if err != nil {
+			t.Fatal(err)
+		}
+		last = m
+	}
+	// A click must be preceded by a TCP sync carrying the motion totals.
+	h.handleInput(d, r, []rawEvent{{evKey, 0x110, 1}, {evSyn, 0, 0}})
+	tc := &testClient{t, c}
+	typ, p := tc.next()
+	if typ != proto.MsgMotionSync {
+		t.Fatalf("expected sync, got %d", typ)
+	}
+	if _, m, _ := proto.ParseSync(p); m.X != 10 || m.Y != -4 {
+		t.Fatalf("sync %+v", m)
+	}
+	if typ, _ := tc.next(); typ != proto.MsgButton {
+		t.Fatalf("expected button, got %d", typ)
+	}
+}
+
+func TestGestureDir(t *testing.T) {
+	cases := map[[2]int]string{{0, 0}: "gesture_tap", {10, -20}: "gesture_tap", {5, -200}: "gesture_up",
+		{30, 150}: "gesture_down", {-120, 40}: "gesture_left", {300, -10}: "gesture_right"}
+	for in, want := range cases {
+		if got := GestureDir(in[0], in[1]); got != want {
+			t.Errorf("GestureDir%v = %s, want %s", in, got, want)
+		}
+	}
+}

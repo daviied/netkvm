@@ -4,6 +4,7 @@ let S = null;          // last state
 let hotkeys = [];      // editable copy
 let recording = -1;    // hotkey index being recorded
 let recKeys = new Set(), recHeld = new Set();
+let recCb = null;      // key-combo capture for a Logitech button
 
 function el(tag, attrs = {}, ...kids) {
   const e = document.createElement(tag);
@@ -32,7 +33,7 @@ async function login() {
   if (!r.ok) { $('loginErr').textContent = 'Wrong password'; return; }
   $('pw').value = '';
   $('login').hidden = true; $('app').hidden = false;
-  refresh(true);
+  refresh(true); loadLogi();
 }
 
 function clientOptions(sel, extra) {
@@ -76,6 +77,7 @@ function render(resetHotkeys) {
   if (resetHotkeys) hotkeys = (S.hotkeys || []).map(h => ({ keys: [...h.keys], target: h.target }));
   renderHotkeys();
   $('fp').textContent = S.fingerprint;
+  renderUpdate(S.update);
 }
 
 function renderHotkeys() {
@@ -96,21 +98,22 @@ function renderHotkeys() {
 function startRec(i) { recording = i; recKeys = new Set(); recHeld = new Set(); renderHotkeys(); }
 
 document.addEventListener('keydown', e => {
-  if (recording < 0) return;
+  if (recording < 0 && !recCb) return;
   e.preventDefault(); e.stopPropagation();
-  if (e.code === 'Escape' && !recKeys.size) { recording = -1; renderHotkeys(); return; }
+  if (e.code === 'Escape' && !recKeys.size) { if (recCb) { const cb = recCb; recCb = null; cb(null); } else { recording = -1; renderHotkeys(); } return; }
   const k = CODE_TO_EVDEV[e.code];
   if (!k) return;
   const mods = [[e.ctrlKey, 29, 97], [e.shiftKey, 42, 54], [e.altKey, 56, 100], [e.metaKey, 125, 126]];
   for (const [on, l, r] of mods) if (on && !recKeys.has(l) && !recKeys.has(r)) recKeys.add(l);
   recKeys.add(k); recHeld.add(k);
-  renderHotkeys();
+  if (recCb) recCb(sortCombo(recKeys), true); else renderHotkeys();
 }, true);
 document.addEventListener('keyup', e => {
-  if (recording < 0) return;
+  if (recording < 0 && !recCb) return;
   e.preventDefault();
   const k = CODE_TO_EVDEV[e.code];
   recHeld.delete(k);
+  if (recCb) { if (!recHeld.size && recKeys.size) { const cb = recCb; recCb = null; cb(sortCombo(recKeys)); } return; }
   if (!recHeld.size && recKeys.size) {
     hotkeys[recording].keys = sortCombo(recKeys);
     recording = -1;
@@ -128,6 +131,20 @@ async function refresh(resetHotkeys) {
   render(resetHotkeys);
 }
 
+function renderUpdate(u) {
+  $('ver').textContent = S.version || '?';
+  if (!u) return;
+  $('updAuto').checked = u.auto;
+  $('updInstall').hidden = !u.available || u.installing;
+  let m = u.installing ? 'Installing ' + u.latest + '… the page reconnects when done.'
+    : u.available ? 'Update available: ' + u.latest
+    : u.latest ? 'Up to date (latest ' + u.latest + ')' : 'Not checked yet';
+  if (u.error) m += ' · ' + u.error;
+  $('updMsg').textContent = m;
+}
+$('updCheck').onclick = () => api('update', { action: 'check' }).then(u => { S.update = u; renderUpdate(u); }).catch(e => $('updMsg').textContent = e.message);
+$('updInstall').onclick = () => api('update', { action: 'install' }).then(() => refresh());
+$('updAuto').onchange = e => api('update', { action: 'auto', auto: e.target.checked });
 $('loginBtn').onclick = login;
 $('pw').addEventListener('keydown', e => { if (e.key === 'Enter') login(); });
 $('logout').onclick = () => api('logout', {}).then(showLogin);
@@ -142,6 +159,152 @@ $('pwBtn').onclick = async () => {
   const r = await fetch('/api/state');
   if (r.status === 401) showLogin();
   else { S = await r.json(); $('app').hidden = false; render(true); }
-  setInterval(() => { if (!$('app').hidden && recording < 0) refresh(); }, 2000);
+  setInterval(() => { if (!$('app').hidden && recording < 0 && !recCb) refresh(); }, 2000);
+  if (!$('app').hidden) loadLogi();
+  setInterval(() => { if (!$('app').hidden && !recCb && !$('logi').contains(document.activeElement)) loadLogi(); }, 30000);
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
+
+// ---- Logitech devices ----
+let L = null;
+const BTN = [['b:272', 'Left click'], ['b:273', 'Right click'], ['b:274', 'Middle click'], ['b:275', 'Back'], ['b:276', 'Forward']];
+const GEST = [['gesture_tap', 'Gesture: press'], ['gesture_up', 'Gesture: hold + up'], ['gesture_down', 'Gesture: hold + down'],
+  ['gesture_left', 'Gesture: hold + left'], ['gesture_right', 'Gesture: hold + right']];
+
+async function loadLogi(fresh) {
+  try { L = await api('logi' + (fresh ? '?fresh=1' : '')); } catch { return; }
+  renderLogi();
+}
+$('logiRefresh').onclick = () => { $('logiMsg').textContent = 'Reading devices…'; loadLogi(true).then(() => $('logiMsg').textContent = ''); };
+
+async function saveLogi(dev) {
+  $('logiMsg').textContent = 'Saving…';
+  try {
+    const inf = await api('logi', { id: dev.id, settings: dev.settings });
+    const i = L.devices.findIndex(d => d.id === dev.id);
+    if (i >= 0) L.devices[i] = inf;
+    $('logiMsg').textContent = inf.error ? 'Saved, but: ' + inf.error : inf.online ? 'Saved and applied.' : 'Saved. It is applied when the device connects.';
+  } catch (e) { $('logiMsg').textContent = e.message; }
+  renderLogi();
+}
+
+function actValue(a) {
+  if (!a || !a.type) return '';
+  if (a.type === 'button') return 'b:' + a.button;
+  if (a.type === 'switch') return 's:' + a.target;
+  return 'k';
+}
+
+function actionPicker(dev, key, defLabel) {
+  const s = dev.settings;
+  s.buttons = s.buttons || {};
+  const a = s.buttons[key];
+  const val = actValue(a);
+  const opts = [['', defLabel], ...BTN, ['k', 'Key combo…'], ['s:@next', 'Switch to next computer'], ['s:@prev', 'Switch to previous computer'],
+    ...(S ? S.clients.map(c => ['s:' + c.name, 'Switch to ' + c.name]) : [])];
+  const combo = el('button', { onclick: () => recordCombo(dev, key, combo) },
+    ...(a && a.keys ? sortCombo(a.keys).map(k => el('span', { class: 'kbd' }, keyLabel(k))) : ['Set keys']));
+  combo.hidden = val !== 'k';
+  const sel = el('select', {
+    onchange: e => {
+      const v = e.target.value;
+      if (!v) delete s.buttons[key];
+      else if (v.startsWith('b:')) s.buttons[key] = { type: 'button', button: +v.slice(2) };
+      else if (v.startsWith('s:')) s.buttons[key] = { type: 'switch', target: v.slice(2) };
+      else { recordCombo(dev, key, combo); return; }
+      saveLogi(dev);
+    }
+  }, ...opts.map(([v, t]) => el('option', { value: v, selected: v === val }, t)));
+  return el('div', { class: 'row' }, sel, combo);
+}
+
+function recordCombo(dev, key, btn) {
+  recKeys = new Set(); recHeld = new Set();
+  btn.hidden = false; btn.classList.add('rec'); btn.replaceChildren('Press keys…');
+  recCb = (keys, partial) => {
+    if (partial) { btn.replaceChildren(...keys.map(k => el('span', { class: 'kbd' }, keyLabel(k)))); return; }
+    if (keys) { dev.settings.buttons[key] = { type: 'keys', keys }; saveLogi(dev); } else renderLogi();
+  };
+}
+
+function check(label, on, set) {
+  return el('label', {}, el('input', { type: 'checkbox', checked: !!on, onchange: e => set(e.target.checked) }), label);
+}
+
+function slider(min, max, step, val, fmt, set) {
+  const out = el('span', { class: 'mut' }, fmt(val));
+  const r = el('input', { type: 'range', min, max, step, value: val, oninput: e => out.textContent = fmt(+e.target.value), onchange: e => set(+e.target.value) });
+  return [r, out];
+}
+
+function renderLogi() {
+  if (!L) return;
+  const cards = L.devices.map(dev => {
+    const s = dev.settings || (dev.settings = {});
+    const save = () => saveLogi(dev);
+    const kids = [];
+    const bat = dev.battery ? `Battery ${dev.battery.percent}%${dev.battery.charging ? ' (charging)' : ''}` : '';
+    kids.push(el('h3', {}, el('span', { class: 'dot' + (dev.online ? ' on' : '') }), dev.name,
+      el('span', { class: 'mut' }, [dev.kind, bat, dev.firmware ? 'FW ' + dev.firmware : ''].filter(Boolean).join(' · '))));
+    if (!dev.online) kids.push(el('div', { class: 'mut' }, 'Offline or asleep. Move it or press a key to wake it, then press Refresh.'));
+    if (dev.dpi && dev.dpi.choices && dev.dpi.choices.length) {
+      const c = dev.dpi.choices, step = c.length > 1 ? c[1] - c[0] : 50;
+      kids.push(el('h4', {}, 'Pointer'), el('div', { class: 'row' }, 'Speed',
+        ...slider(c[0], c[c.length - 1], step, dev.dpi.current, v => v + ' DPI', v => { s.dpi = v; save(); })));
+    }
+    if (dev.smartshift || dev.wheel_invert !== undefined || dev.thumb_invert !== undefined) {
+      kids.push(el('h4', {}, 'Scrolling'));
+      if (dev.smartshift) {
+        const ss = dev.smartshift;
+        const mode = ss.mode === 1 ? 'free' : ss.threshold >= 255 || ss.threshold === 0 ? 'ratchet' : 'smart';
+        const thr = ss.threshold > 0 && ss.threshold < 255 ? ss.threshold : 16;
+        const sel = el('select', {
+          onchange: e => {
+            const v = e.target.value;
+            if (v === 'free') { s.smartshift_mode = 1; s.smartshift_threshold = 0; }
+            else if (v === 'ratchet') { s.smartshift_mode = 2; s.smartshift_threshold = 255; }
+            else { s.smartshift_mode = 2; s.smartshift_threshold = thr; }
+            save();
+          }
+        }, ...[['smart', 'SmartShift (auto free-spin)'], ['ratchet', 'Always ratchet'], ['free', 'Always free spin']]
+          .map(([v, t]) => el('option', { value: v, selected: v === mode }, t)));
+        const row = el('div', { class: 'row' }, 'Wheel mode', sel);
+        if (mode === 'smart') row.append(...slider(1, 50, 1, thr, v => 'sensitivity ' + v, v => { s.smartshift_mode = 2; s.smartshift_threshold = v; save(); }));
+        kids.push(row);
+      }
+      const r = el('div', { class: 'row' });
+      if (dev.wheel_invert !== undefined) r.append(check('Natural scrolling (invert wheel)', dev.wheel_invert, v => { s.wheel_invert = v; save(); }));
+      if (dev.thumb_invert !== undefined) r.append(check('Invert thumb wheel', dev.thumb_invert, v => { s.thumb_invert = v; save(); }));
+      if (r.childNodes.length) kids.push(r);
+    }
+    if (dev.backlight || dev.fn_swap !== undefined) {
+      kids.push(el('h4', {}, 'Keyboard'));
+      if (dev.backlight) {
+        const b = dev.backlight;
+        const sel = el('select', { onchange: e => { s.backlight_mode = +e.target.value; s.backlight_level = b.level || 1; save(); } },
+          ...[[255, 'Off'], [1, 'Automatic (light sensor)'], [3, 'Manual']].map(([v, t]) => el('option', { value: v, selected: v === b.mode }, t)));
+        const row = el('div', { class: 'row' }, 'Backlight', sel);
+        if (b.mode === 3 && b.levels > 1) row.append(...slider(0, b.levels - 1, 1, b.level, v => 'level ' + v, v => { s.backlight_mode = 3; s.backlight_level = v; save(); }));
+        kids.push(row);
+      }
+      if (dev.fn_swap !== undefined) kids.push(el('div', { class: 'row' },
+        check('F1–F12 are standard F-keys (hold Fn for media keys)', dev.fn_swap, v => { s.fn_swap = v; save(); })));
+    }
+    const ctl = (dev.controls || []).filter(c => c.cid !== 0x50 && c.cid !== 0x51 && c.cid !== 0xD7);
+    if (ctl.length) {
+      const grid = el('div', { class: 'btnmap' });
+      for (const c of ctl) {
+        if (c.cid === 0xC3 && dev.gestures) {
+          for (const [k, t] of GEST) grid.append(el('span', {}, t), actionPicker(dev, k, 'Nothing'));
+        } else {
+          grid.append(el('span', {}, c.name), actionPicker(dev, c.cid.toString(16).toUpperCase().padStart(4, '0'), 'Default'));
+        }
+      }
+      kids.push(el('h4', {}, 'Buttons'), grid);
+    }
+    return el('div', { class: 'card' }, ...kids);
+  });
+  if (!cards.length) cards.push(el('div', { class: 'mut' }, 'No Logitech HID++ devices found. Their receiver must be in "input" mode.'));
+  if (L.asleep) cards.push(el('div', { class: 'mut' }, `${L.asleep} paired device(s) asleep or connected to another computer. Press a key on it to wake it, then press Refresh.`));
+  $('logi').replaceChildren(...cards);
+}

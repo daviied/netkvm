@@ -12,7 +12,7 @@
 <main>
   <section>
     <h2>Status</h2>
-    <div class="row"><span id="dot" class="dot"></span><b id="status"></b></div>
+    <div class="row"><span id="dot" class="dot"></span><b id="status"></b><span id="link" class="mut"></span></div>
     <div id="err" class="err"></div>
     <div id="inErr" class="err"></div>
     <div id="fpBox" hidden style="margin-top:8px">
@@ -32,12 +32,26 @@
     <p class="mut" id="usbNote"></p>
   </section>
   <section>
+    <h2>Updates</h2>
+    <div class="row"><span id="updMsg" class="mut"></span></div>
+    <div class="row" style="margin-top:8px">
+      <button id="updCheck">Check now</button>
+      <button id="updInstall" class="pri" hidden>Install update</button>
+      <label><input id="updAuto" type="checkbox"> <span id="updAutoLbl">Install updates automatically</span></label>
+    </div>
+  </section>
+  <section>
     <h2>Settings</h2>
     <div style="display:grid;gap:8px;max-width:460px">
       <label>Host address (IP or name)<br><input id="host" placeholder="192.168.1.50" style="width:100%"></label>
       <label>This computer's name<br><input id="name" style="width:100%"></label>
       <label>Password<br><input id="pw" type="password" placeholder="(unchanged)" autocomplete="new-password" style="width:100%"></label>
       <label>Mouse speed multiplier<br><input id="sens" type="number" step="0.1" min="0.1" max="10" style="width:100%"></label>
+      <label>Network mode<br><select id="net" style="width:100%">
+        <option value="auto">Auto (detect Wi-Fi)</option>
+        <option value="ethernet">Ethernet</option>
+        <option value="wifi">Wi-Fi (UDP motion, keeps radio awake)</option>
+      </select></label>
       <label><input id="swap" type="checkbox"> Swap Alt and Win/Cmd keys</label>
       <label id="usbipRow">usbip.exe path (blank = auto)<br><input id="usbip" style="width:100%"></label>
       <div class="row"><button class="pri" id="save">Save</button><span id="saveMsg" class="mut"></span></div>

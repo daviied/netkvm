@@ -30,6 +30,8 @@ const (
 	MsgButton byte = 12 // code u16, value u8
 	MsgWheel  byte = 13 // v i16, h i16 (120 units = one notch)
 
+	MsgMotionSync byte = 14 // seq u64 + Motion (Wi-Fi mode, sent before buttons)
+
 	MsgPing byte = 30
 	MsgPong byte = 31
 )
@@ -40,13 +42,18 @@ type Hello struct {
 	Password string `json:"password"`
 	OS       string `json:"os"`
 	Version  string `json:"version"`
-	USB      bool   `json:"usb"` // client can attach USB/IP devices
+	USB      bool   `json:"usb"`            // client can attach USB/IP devices
+	WiFi     bool   `json:"wifi,omitempty"` // client wants Wi-Fi mode (UDP motion)
 }
 
 type Welcome struct {
 	OK    bool   `json:"ok"`
 	Error string `json:"error,omitempty"`
 	Name  string `json:"name,omitempty"`
+
+	// Wi-Fi mode: key for UDP packets and session id.
+	UDPKey     []byte `json:"udp_key,omitempty"`
+	UDPSession uint64 `json:"udp_session,omitempty"`
 }
 
 type Device struct {

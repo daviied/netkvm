@@ -42,6 +42,7 @@ func main() {
 	c := client.New(cfg)
 	go func() { log.Fatal(c.ServeUI(ln)) }()
 	go c.Run()
+	c.StartUpdater()
 	if cfg.Host == "" {
 		client.OpenBrowser(client.UIURL(*cfg))
 	}
@@ -73,6 +74,7 @@ func onReady(c *client.Client) {
 	takeAll := systray.AddMenuItem("Take all devices", "Move every hotkey device to this computer")
 	releaseAll := systray.AddMenuItem("Release my devices", "")
 	open := systray.AddMenuItem("Open control panel", "")
+	upd := systray.AddMenuItem("Check for updates", "")
 	systray.AddSeparator()
 	quit := systray.AddMenuItem("Quit", "")
 
@@ -81,6 +83,13 @@ func onReady(c *client.Client) {
 		status.SetTitle(s.Status)
 		systray.SetIcon(client.TrayIcon(s.Connected))
 		systray.SetTooltip("NetKVM: " + s.Status)
+		if u := c.UpdateStatus(); u.Installing {
+			upd.SetTitle("Installing update...")
+		} else if u.Available {
+			upd.SetTitle("Install update " + u.Latest)
+		} else {
+			upd.SetTitle("Check for updates")
+		}
 	}
 	c.OnChange = update
 	update()
@@ -91,6 +100,12 @@ func onReady(c *client.Client) {
 				c.Request("take_all", "")
 			case <-releaseAll.ClickedCh:
 				c.Request("release_all", "")
+			case <-upd.ClickedCh:
+				if c.UpdateStatus().Available {
+					go c.InstallUpdate()
+				} else {
+					go func() { c.CheckUpdate(); update() }()
+				}
 			case <-open.ClickedCh:
 				client.OpenBrowser(client.UIURL(c.Config()))
 			case <-quit.ClickedCh:
