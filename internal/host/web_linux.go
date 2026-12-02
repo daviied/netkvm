@@ -40,6 +40,7 @@ func (h *Hub) ServeWeb(addr string) error {
 	mux.HandleFunc("POST /api/password", ws.auth(ws.password))
 	mux.HandleFunc("POST /api/forget", ws.auth(ws.forget))
 	mux.HandleFunc("POST /api/client", ws.auth(ws.clientSettings))
+	mux.HandleFunc("POST /api/backlight", ws.auth(ws.backlight))
 	mux.HandleFunc("POST /api/update", ws.auth(ws.updateAction))
 	mux.HandleFunc("GET /api/logi", ws.auth(ws.logiList))
 	mux.HandleFunc("POST /api/logi", ws.auth(ws.logiSave))
@@ -170,6 +171,7 @@ func (ws *webServer) state(w http.ResponseWriter, r *http.Request) {
 		"hotkeys":     h.cfg.Hotkeys,
 		"fingerprint": h.Fingerprint,
 		"version":     h.Version,
+		"backlight":   map[string]any{"idle_sec": h.cfg.BacklightIdleSec, "keep_on_sleep": h.cfg.BacklightKeepOnSleep},
 		"update":      upd,
 		"client_port": h.cfg.ClientPort,
 	})
@@ -299,6 +301,27 @@ func (ws *webServer) clientSettings(w http.ResponseWriter, r *http.Request) {
 	cc.WoL = req.WoL
 	h.markSave()
 	h.markDirty()
+	writeJSON(w, map[string]bool{"ok": true})
+}
+
+func (ws *webServer) backlight(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		IdleSec     int  `json:"idle_sec"`
+		KeepOnSleep bool `json:"keep_on_sleep"`
+	}
+	if !readJSON(r, &req) || req.IdleSec < 0 || req.IdleSec > 86400 {
+		http.Error(w, "bad request", 400)
+		return
+	}
+	h := ws.h
+	h.mu.Lock()
+	h.cfg.BacklightIdleSec, h.cfg.BacklightKeepOnSleep = req.IdleSec, req.KeepOnSleep
+	h.markSave()
+	h.markDirty()
+	h.mu.Unlock()
+	if h.logi != nil {
+		h.logi.wake()
+	}
 	writeJSON(w, map[string]bool{"ok": true})
 }
 

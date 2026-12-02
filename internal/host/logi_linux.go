@@ -167,6 +167,12 @@ func (m *logiMgr) pass() {
 			}
 		}
 	}
+	// plain USB keyboards (receivers are handled above over HID++)
+	skip := map[string]bool{}
+	for _, ln := range nodes {
+		skip[ln.n.BusID] = true
+	}
+	m.h.usbIdleAny.Store(m.h.syncUSBDark(skip))
 }
 
 // enableNotifications asks a receiver to report device (dis)connections.
@@ -221,14 +227,8 @@ func (m *logiMgr) probe(ld *logiDev) {
 }
 
 // darkReason says why a keyboard's backlight should be off now ("" = on).
-func (m *logiMgr) darkReason(ld *logiDev, name string) string {
-	if m.h.ownerDark(ld.node.n.BusID) {
-		return "computer asleep or screen off"
-	}
-	if s := m.cfgFor(name).IdleOffSec; s > 0 && m.h.idleFor() >= time.Duration(s)*time.Second {
-		return "idle"
-	}
-	return ""
+func (m *logiMgr) darkReason(ld *logiDev, _ string) string {
+	return m.h.darkReason(ld.node.n.BusID)
 }
 
 // syncDark turns the backlight off while the owning computer sleeps, has its

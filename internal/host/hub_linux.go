@@ -7,6 +7,7 @@ import (
 	"net"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/daviied/netkvm/internal/keys"
@@ -31,6 +32,7 @@ type Device struct {
 	readers  map[string]*nodeReader
 	sentKeys map[uint16]bool
 	sentBtns map[uint16]bool
+	kbd      bool // has a keyboard input node
 
 	// usb mode
 	bound      bool // bound to usbip-host now
@@ -59,7 +61,10 @@ type Hub struct {
 	started     time.Time
 	offline     map[string]time.Time // client name -> when it disconnected
 	wolSent     map[string]time.Time
-	lastInput   time.Time // any keyboard/mouse input (backlight idle timer)
+	lastInput   time.Time       // any keyboard/mouse input (backlight idle timer)
+	usbDark     map[string]bool // plain USB keyboards put in USB suspend
+	usbIdle     map[string]bool // ... only because of idleness
+	usbIdleAny  atomic.Bool
 	Version     string
 	Fingerprint string
 }
@@ -76,6 +81,8 @@ func NewHub(cfg *Config, cfgPath string) *Hub {
 		started:     time.Now(),
 		offline:     map[string]time.Time{},
 		wolSent:     map[string]time.Time{},
+		usbDark:     map[string]bool{},
+		usbIdle:     map[string]bool{},
 		dirty:       make(chan struct{}, 1),
 		saveCh:      make(chan struct{}, 1),
 	}
@@ -196,6 +203,10 @@ func (h *Hub) scan() {
 				d.unbinding = false
 				h.mu.Unlock()
 			}(d, id)
+		}
+		d.kbd = false
+		for _, n := range u.Nodes {
+			d.kbd = d.kbd || n.IsKbd
 		}
 		switch d.Mode {
 		case "input":

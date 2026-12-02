@@ -43,6 +43,12 @@ type Config struct {
 	TCPMSS       int                   `json:"tcp_mss"`            // max TCP segment size; keeps USB/IP working over VPNs (0 = default)
 	Logitech     map[string]*LogiCfg   `json:"logitech,omitempty"` // by device name
 	Clients      map[string]*ClientCfg `json:"clients,omitempty"`  // by client name
+
+	// Keyboard backlights (all keyboards): off after this many seconds with no
+	// keyboard/mouse input (0 = never), and while the owning computer sleeps
+	// unless KeepOnSleep.
+	BacklightIdleSec     int  `json:"backlight_idle_sec"`
+	BacklightKeepOnSleep bool `json:"backlight_keep_on_sleep"`
 }
 
 // ClientCfg is what the host remembers about a computer.
@@ -62,7 +68,7 @@ type LogiCfg struct {
 	BacklightMode  int                   `json:"backlight_mode,omitempty"` // 255 off, 1 auto, 3 manual
 	BacklightLevel int                   `json:"backlight_level,omitempty"`
 	FnSwap         *bool                 `json:"fn_swap,omitempty"`
-	IdleOffSec     int                   `json:"idle_off_sec,omitempty"` // backlight off after no keyboard/mouse input (0 = never)
+	IdleOffSec     int                   `json:"idle_off_sec,omitempty"` // old per-device setting; moved to Config.BacklightIdleSec
 	Buttons        map[string]LogiAction `json:"buttons,omitempty"`      // control id ("0053") or gesture_tap/up/down/left/right
 }
 
@@ -129,6 +135,14 @@ func LoadConfig(path string) (*Config, error) {
 	}
 	if c.Devices == nil {
 		c.Devices = map[string]*DeviceCfg{}
+	}
+	for _, l := range c.Logitech { // v0.2.2 had the idle time per Logitech keyboard
+		if l != nil && l.IdleOffSec > 0 {
+			if c.BacklightIdleSec == 0 {
+				c.BacklightIdleSec = l.IdleOffSec
+			}
+			l.IdleOffSec = 0
+		}
 	}
 	return c, nil
 }

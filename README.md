@@ -110,7 +110,7 @@ Settings are saved on the host and re-applied each time a device wakes or reconn
 
 ## Sleep and wake
 
-Clients tell the host when their computer goes to sleep or turns its screen off (Windows, macOS; Linux via logind and GNOME/KDE screen events). The host then turns off the backlight of HID++ keyboards that the computer owns, and turns it back on at wake. A computer that is disconnected for more than 15 s counts as asleep. Each keyboard can also turn its backlight off after a set time with no keyboard or mouse input (Logitech devices → *Backlight off when keyboard and mouse are idle for*); the next touch turns it back on.
+Clients tell the host when their computer goes to sleep or turns its screen off (Windows, macOS; Linux via logind and GNOME/KDE screen events). The host then turns off the backlight of HID++ keyboards that the computer owns, and turns it back on at wake. A computer that is disconnected for more than 15 s counts as asleep. The host can also turn backlights off after a set time with no keyboard or mouse input (web UI → *Keyboard backlight*); the next touch turns them back on. This applies to all keyboards: Logitech keyboards over HID++, other USB keyboards (e.g. Keychron) by USB selective suspend, as a sleeping PC does.
 
 **Wake-on-LAN** (host web UI → *Computers*, per computer): a key press or click on a device owned by a sleeping computer sends a magic packet to it. Turn on WoL in the computer's network adapter and BIOS. It works on the same LAN (routers usually block it between subnets).
 

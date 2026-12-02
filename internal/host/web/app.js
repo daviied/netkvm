@@ -81,6 +81,7 @@ function render(resetHotkeys) {
   if (resetHotkeys) hotkeys = (S.hotkeys || []).map(h => ({ keys: [...h.keys], target: h.target }));
   renderHotkeys();
   $('fp').textContent = S.fingerprint;
+  renderBacklight(S.backlight);
   renderUpdate(S.update);
 }
 
@@ -134,6 +135,21 @@ async function refresh(resetHotkeys) {
   if (document.activeElement && document.activeElement.tagName === 'SELECT' && !resetHotkeys) return; // don't disrupt open menus
   render(resetHotkeys);
 }
+
+const BL_OPTS = [[0, 'Never'], [15, '15 seconds'], [30, '30 seconds'], [60, '1 minute'], [120, '2 minutes'], [300, '5 minutes'],
+  [600, '10 minutes'], [900, '15 minutes'], [1800, '30 minutes'], [3600, '1 hour']];
+function renderBacklight(b) {
+  if (!b) return;
+  const opts = BL_OPTS.slice();
+  if (!opts.some(o => o[0] === b.idle_sec)) opts.push([b.idle_sec, b.idle_sec + ' seconds']);
+  $('blIdle').replaceChildren(...opts.map(([v, t]) => el('option', { value: v, selected: v === b.idle_sec }, t)));
+  $('blSleep').checked = !b.keep_on_sleep;
+}
+function saveBacklight() {
+  api('backlight', { idle_sec: +$('blIdle').value, keep_on_sleep: !$('blSleep').checked }).then(() => refresh());
+}
+$('blIdle').onchange = saveBacklight;
+$('blSleep').onchange = saveBacklight;
 
 function renderUpdate(u) {
   $('ver').textContent = S.version || '?';
@@ -291,14 +307,6 @@ function renderLogi() {
         const row = el('div', { class: 'row' }, 'Backlight', sel);
         if (b.mode === 3 && b.levels > 1) row.append(...slider(0, b.levels - 1, 1, b.level, v => 'level ' + v, v => { s.backlight_mode = 3; s.backlight_level = v; save(); }));
         kids.push(row);
-      }
-      if (dev.backlight) {
-        const opts = [[0, 'Never'], [15, '15 s'], [30, '30 s'], [60, '1 min'], [120, '2 min'], [300, '5 min'], [600, '10 min'], [900, '15 min'], [1800, '30 min'], [3600, '1 hour']];
-        const cur = s.idle_off_sec || 0;
-        if (!opts.some(o => o[0] === cur)) opts.push([cur, cur + ' s']);
-        kids.push(el('div', { class: 'row' }, 'Backlight off when keyboard and mouse are idle for',
-          el('select', { onchange: e => { s.idle_off_sec = +e.target.value; save(); } },
-            ...opts.map(([v, t]) => el('option', { value: v, selected: v === cur }, t)))));
       }
       if (dev.fn_swap !== undefined) kids.push(el('div', { class: 'row' },
         check('F1–F12 are standard F-keys (hold Fn for media keys)', dev.fn_swap, v => { s.fn_swap = v; save(); })));

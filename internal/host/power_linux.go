@@ -45,7 +45,7 @@ func (h *Hub) ownerDark(busid string) bool {
 // touched records keyboard/mouse input. Caller holds h.mu.
 func (h *Hub) touched() {
 	h.lastInput = time.Now()
-	if h.logi != nil && h.logi.idleDark.Load() {
+	if h.logi != nil && (h.logi.idleDark.Load() || h.usbIdleAny.Load()) {
 		h.logi.wake()
 	}
 }

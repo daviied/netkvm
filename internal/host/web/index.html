@@ -40,6 +40,17 @@
       <div class="row" style="margin-top:10px"><button id="addHk">Add hotkey</button><span class="mut">Click a combo, then press the keys. Hotkeys switch every device with "Hotkey switch" on.</span></div>
     </section>
     <section>
+      <h2>Keyboard backlight</h2>
+      <div class="row">
+        <label>Turn off when keyboard and mouse are idle for
+          <select id="blIdle"></select></label>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <label><input id="blSleep" type="checkbox"> Turn off while the computer that has the keyboard sleeps or turns its screen off</label>
+      </div>
+      <p class="mut">Applies to all keyboards. Logitech keyboards are switched over HID++. Other USB keyboards (e.g. Keychron) are put in USB sleep, as a sleeping PC does, which turns their backlight off. A key press or mouse movement turns them back on.</p>
+    </section>
+    <section>
       <h2>Logitech devices</h2>
       <div id="logi" class="cards"></div>
       <div class="row" style="margin-top:10px"><button id="logiRefresh">Refresh</button><span id="logiMsg" class="mut"></span></div>
