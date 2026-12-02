@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/daviied/netkvm/internal/hidpp"
@@ -27,6 +28,9 @@ type logiMgr struct {
 	mu    sync.Mutex
 	nodes map[string]*logiNode // by hidraw path
 	kick  chan struct{}
+	now   chan struct{} // like kick, without the settle delay
+
+	idleDark atomic.Bool // some backlight is off for idleness
 }
 
 type logiNode struct {
@@ -49,6 +53,8 @@ type logiDev struct {
 	backlight bool    // has BACKLIGHT2
 	dark      bool    // backlight turned off because the owner sleeps
 	restore   *[2]int // backlight mode, level to restore after dark
+	idle      bool    // dark wanted only because of no input
+	idleOff   bool    // backlight is off because of no input
 	reprog    byte    // feature index of REPROG_CONTROLS_V4 (0 = none)
 	wds       byte    // feature index of wireless device status (0 = none)
 	controls  []hidpp.Control
@@ -61,7 +67,7 @@ type logiDev struct {
 }
 
 func (h *Hub) StartLogitech() {
-	m := &logiMgr{h: h, nodes: map[string]*logiNode{}, kick: make(chan struct{}, 1)}
+	m := &logiMgr{h: h, nodes: map[string]*logiNode{}, kick: make(chan struct{}, 1), now: make(chan struct{}, 1)}
 	h.logi = m
 	go m.run()
 }
@@ -76,13 +82,22 @@ func (m *logiMgr) poke() {
 	}
 }
 
+// wake runs a pass now (input after an idle-dark period).
+func (m *logiMgr) wake() {
+	select {
+	case m.now <- struct{}{}:
+	default:
+	}
+}
+
 func (m *logiMgr) run() {
-	t := time.NewTicker(3 * time.Second)
+	t := time.NewTicker(2 * time.Second)
 	defer t.Stop()
 	for {
 		m.pass()
 		select {
 		case <-t.C:
+		case <-m.now:
 		case <-m.kick:
 			time.Sleep(300 * time.Millisecond) // let a waking device settle
 		}
@@ -205,13 +220,30 @@ func (m *logiMgr) probe(ld *logiDev) {
 	}
 }
 
-// syncDark turns the backlight off while the owning computer sleeps or has
-// its screen off, and restores it after. force = the device just connected.
+// darkReason says why a keyboard's backlight should be off now ("" = on).
+func (m *logiMgr) darkReason(ld *logiDev, name string) string {
+	if m.h.ownerDark(ld.node.n.BusID) {
+		return "computer asleep or screen off"
+	}
+	if s := m.cfgFor(name).IdleOffSec; s > 0 && m.h.idleFor() >= time.Duration(s)*time.Second {
+		return "idle"
+	}
+	return ""
+}
+
+// syncDark turns the backlight off while the owning computer sleeps, has its
+// screen off, or no input came for the idle time; it restores it after.
+// force = the device just connected.
 func (m *logiMgr) syncDark(ld *logiDev, force bool) {
-	want := m.h.ownerDark(ld.node.n.BusID)
 	m.mu.Lock()
-	cur, name := ld.dark, ld.name
+	cur, name, wasIdle := ld.dark, ld.name, ld.idleOff
 	m.mu.Unlock()
+	reason := m.darkReason(ld, name)
+	want := reason != ""
+	m.mu.Lock()
+	ld.idle = reason == "idle"
+	m.mu.Unlock()
+	m.updateIdleFlag()
 	if want == cur && !(force && want) {
 		return
 	}
@@ -231,8 +263,8 @@ func (m *logiMgr) syncDark(ld *logiDev, force bool) {
 			logf("logitech: %s: backlight off: %v", name, err)
 			return
 		}
-		if !cur {
-			logf("logitech: %s: backlight off (computer asleep or screen off)", name)
+		if !cur && reason != "idle" {
+			logf("logitech: %s: backlight off (%s)", name, reason)
 		}
 	} else {
 		c := m.cfgFor(name)
@@ -248,14 +280,30 @@ func (m *logiMgr) syncDark(ld *logiDev, force bool) {
 			logf("logitech: %s: backlight restore: %v", name, err)
 			return
 		}
-		logf("logitech: %s: backlight restored", name)
+		if !wasIdle {
+			logf("logitech: %s: backlight restored", name)
+		}
 	}
 	m.mu.Lock()
 	ld.dark, ld.cache = want, nil
+	ld.idleOff = want && reason == "idle"
 	if !want {
 		ld.restore = nil
 	}
 	m.mu.Unlock()
+}
+
+// updateIdleFlag tells the input path whether a touch must wake a backlight.
+func (m *logiMgr) updateIdleFlag() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	any := false
+	for _, ln := range m.nodes {
+		for _, ld := range ln.devs {
+			any = any || ld.idle
+		}
+	}
+	m.idleDark.Store(any)
 }
 
 func (m *logiMgr) setOnline(ld *logiDev, on bool) {
@@ -316,7 +364,7 @@ func (m *logiMgr) apply(ld *logiDev) error {
 	if c.ThumbInvert != nil && d.Has(hidpp.FThumbWheel) {
 		try("thumb wheel", d.SetThumbInvert(*c.ThumbInvert))
 	}
-	if c.BacklightMode != 0 && d.Has(hidpp.FBacklight2) && !m.h.ownerDark(ld.node.n.BusID) {
+	if c.BacklightMode != 0 && d.Has(hidpp.FBacklight2) && m.darkReason(ld, ld.name) == "" {
 		try("backlight", d.SetBacklight(c.BacklightMode, c.BacklightLevel))
 	}
 	if c.FnSwap != nil && (d.Has(hidpp.FFnInversion) || d.Has(hidpp.FFnInversionNew) || d.Has(hidpp.FFnInversionK)) {
@@ -494,6 +542,7 @@ func (h *Hub) logiAction(busid string, a LogiAction, down bool) {
 	if d == nil {
 		return
 	}
+	h.touched()
 	c := h.clients[d.Owner]
 	v := int32(0)
 	if down {

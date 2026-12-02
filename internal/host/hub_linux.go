@@ -59,6 +59,7 @@ type Hub struct {
 	started     time.Time
 	offline     map[string]time.Time // client name -> when it disconnected
 	wolSent     map[string]time.Time
+	lastInput   time.Time // any keyboard/mouse input (backlight idle timer)
 	Version     string
 	Fingerprint string
 }
@@ -285,6 +286,7 @@ func (h *Hub) handleInput(d *Device, r *nodeReader, evs []rawEvent) {
 	if h.devices[d.ID] != d || d.Mode != "input" {
 		return
 	}
+	h.touched()
 	for _, ev := range evs {
 		switch ev.Type {
 		case evKey:

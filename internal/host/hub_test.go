@@ -247,3 +247,17 @@ func TestOwnerDark(t *testing.T) {
 		t.Fatal("no owner should stay lit")
 	}
 }
+
+func TestIdleFor(t *testing.T) {
+	h := NewHub(defaultConfig(), "")
+	h.started = time.Now().Add(-time.Hour)
+	if h.idleFor() < 59*time.Minute {
+		t.Fatal("idle should count from start")
+	}
+	h.mu.Lock()
+	h.touched()
+	h.mu.Unlock()
+	if h.idleFor() > time.Second {
+		t.Fatal("touch did not reset idle")
+	}
+}

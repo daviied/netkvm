@@ -42,6 +42,25 @@ func (h *Hub) ownerDark(busid string) bool {
 	return time.Since(since) > offlineGrace
 }
 
+// touched records keyboard/mouse input. Caller holds h.mu.
+func (h *Hub) touched() {
+	h.lastInput = time.Now()
+	if h.logi != nil && h.logi.idleDark.Load() {
+		h.logi.wake()
+	}
+}
+
+// idleFor is how long no keyboard/mouse input came in.
+func (h *Hub) idleFor() time.Duration {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	t := h.lastInput
+	if t.IsZero() {
+		t = h.started
+	}
+	return time.Since(t)
+}
+
 // powerChanged runs when a client's power state, connection or a device's
 // owner changes. Caller holds h.mu.
 func (h *Hub) powerChanged() {

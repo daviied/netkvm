@@ -251,7 +251,7 @@ function renderLogi() {
     kids.push(el('h3', {}, el('span', { class: 'dot' + (dev.online ? ' on' : '') }), dev.name,
       el('span', { class: 'mut' }, [dev.kind, bat, dev.firmware ? 'FW ' + dev.firmware : ''].filter(Boolean).join(' · '))));
     if (!dev.online) kids.push(el('div', { class: 'mut' }, 'Offline or asleep. Move it or press a key to wake it, then press Refresh.'));
-    if (dev.dark) kids.push(el('div', { class: 'mut' }, 'Backlight is off because its computer sleeps or has the screen off. It comes back on wake.'));
+    if (dev.dark) kids.push(el('div', { class: 'mut' }, 'Backlight is off (computer asleep, screen off, or idle). Touch the keyboard or mouse, or wake the computer, to turn it on.'));
     if (dev.dpi && dev.dpi.choices && dev.dpi.choices.length) {
       const c = dev.dpi.choices, step = c.length > 1 ? c[1] - c[0] : 50;
       kids.push(el('h4', {}, 'Pointer'), el('div', { class: 'row' }, 'Speed',
@@ -291,6 +291,14 @@ function renderLogi() {
         const row = el('div', { class: 'row' }, 'Backlight', sel);
         if (b.mode === 3 && b.levels > 1) row.append(...slider(0, b.levels - 1, 1, b.level, v => 'level ' + v, v => { s.backlight_mode = 3; s.backlight_level = v; save(); }));
         kids.push(row);
+      }
+      if (dev.backlight) {
+        const opts = [[0, 'Never'], [15, '15 s'], [30, '30 s'], [60, '1 min'], [120, '2 min'], [300, '5 min'], [600, '10 min'], [900, '15 min'], [1800, '30 min'], [3600, '1 hour']];
+        const cur = s.idle_off_sec || 0;
+        if (!opts.some(o => o[0] === cur)) opts.push([cur, cur + ' s']);
+        kids.push(el('div', { class: 'row' }, 'Backlight off when keyboard and mouse are idle for',
+          el('select', { onchange: e => { s.idle_off_sec = +e.target.value; save(); } },
+            ...opts.map(([v, t]) => el('option', { value: v, selected: v === cur }, t)))));
       }
       if (dev.fn_swap !== undefined) kids.push(el('div', { class: 'row' },
         check('F1–F12 are standard F-keys (hold Fn for media keys)', dev.fn_swap, v => { s.fn_swap = v; save(); })));

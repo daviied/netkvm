@@ -62,7 +62,8 @@ type LogiCfg struct {
 	BacklightMode  int                   `json:"backlight_mode,omitempty"` // 255 off, 1 auto, 3 manual
 	BacklightLevel int                   `json:"backlight_level,omitempty"`
 	FnSwap         *bool                 `json:"fn_swap,omitempty"`
-	Buttons        map[string]LogiAction `json:"buttons,omitempty"` // control id ("0053") or gesture_tap/up/down/left/right
+	IdleOffSec     int                   `json:"idle_off_sec,omitempty"` // backlight off after no keyboard/mouse input (0 = never)
+	Buttons        map[string]LogiAction `json:"buttons,omitempty"`      // control id ("0053") or gesture_tap/up/down/left/right
 }
 
 // LogiAction is what a remapped button does. The host runs it, so it works
