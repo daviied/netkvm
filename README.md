@@ -108,6 +108,12 @@ The host web UI → *Logitech devices* changes settings on HID++ mice and keyboa
 
 Settings are saved on the host and re-applied each time a device wakes or reconnects. The receiver must be in `input` mode. Keyboards without HID++ (for example the original Keychron K6) have no settings here.
 
+## Sleep and wake
+
+Clients tell the host when their computer goes to sleep or turns its screen off (Windows, macOS; Linux via logind and GNOME/KDE screen events). The host then turns off the backlight of HID++ keyboards that the computer owns, and turns it back on at wake. A computer that is disconnected for more than 15 s counts as asleep.
+
+**Wake-on-LAN** (host web UI → *Computers*, per computer): a key press or click on a device owned by a sleeping computer sends a magic packet to it. Turn on WoL in the computer's network adapter and BIOS. It works on the same LAN (routers usually block it between subnets).
+
 ## VPN / remote clients
 
 USB/IP and the control link work over VPNs. The host limits TCP segments to 1300 bytes (`tcp_mss` in `/var/lib/netkvm/config.json`) so large packets are not dropped on links with a small MTU. If a VPN still stalls, enable MSS clamping on the VPN router.

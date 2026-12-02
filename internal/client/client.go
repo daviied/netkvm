@@ -45,6 +45,7 @@ type Client struct {
 	motion  motionState
 	link    string // "ethernet" or "wifi"
 	udpLast time.Time
+	power   powerTracker
 }
 
 func New(cfg *Config) *Client {
@@ -187,6 +188,7 @@ func (c *Client) session(cfg Config) error {
 	hello, _ := proto.JSONFrame(proto.MsgHello, proto.Hello{
 		Proto: proto.ProtoVersion, Name: cfg.Name, Password: cfg.Password,
 		OS: runtime.GOOS, Version: Version, USB: usbOK, WiFi: wifi,
+		Power: c.power.Current(), MAC: macFor(raw.LocalAddr().(*net.TCPAddr).IP),
 	})
 	if _, err := conn.Write(hello); err != nil {
 		return err

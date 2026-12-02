@@ -42,6 +42,14 @@ type Config struct {
 	AutoUpdate   bool                  `json:"auto_update"`
 	TCPMSS       int                   `json:"tcp_mss"`            // max TCP segment size; keeps USB/IP working over VPNs (0 = default)
 	Logitech     map[string]*LogiCfg   `json:"logitech,omitempty"` // by device name
+	Clients      map[string]*ClientCfg `json:"clients,omitempty"`  // by client name
+}
+
+// ClientCfg is what the host remembers about a computer.
+type ClientCfg struct {
+	MAC    string `json:"mac,omitempty"`
+	LastIP string `json:"last_ip,omitempty"`
+	WoL    bool   `json:"wol"` // wake it with Wake-on-LAN on a key press or click
 }
 
 // LogiCfg holds settings for one Logitech device. Zero/nil = leave as is.

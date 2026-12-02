@@ -212,3 +212,38 @@ func TestGestureDir(t *testing.T) {
 		}
 	}
 }
+
+func TestMagicPacket(t *testing.T) {
+	p, err := magicPacket("aa:bb:cc:dd:ee:ff")
+	if err != nil || len(p) != 102 || p[0] != 0xFF || p[6] != 0xAA || p[101] != 0xFF || p[96] != 0xAA {
+		t.Fatalf("% x %v", p, err)
+	}
+	if _, err := magicPacket("nope"); err == nil {
+		t.Fatal("bad MAC accepted")
+	}
+}
+
+func TestOwnerDark(t *testing.T) {
+	h := NewHub(defaultConfig(), "")
+	h.devices["1-1"] = &Device{ID: "1-1", Owner: "pc"}
+	h.started = time.Now()
+	if h.ownerDark("1-1") {
+		t.Fatal("dark during startup grace")
+	}
+	h.started = time.Now().Add(-time.Minute)
+	if !h.ownerDark("1-1") {
+		t.Fatal("offline owner should be dark")
+	}
+	h.clients["pc"] = &clientConn{name: "pc", power: powerActive}
+	if h.ownerDark("1-1") {
+		t.Fatal("active owner dark")
+	}
+	h.clients["pc"].power = powerScreenOff
+	if !h.ownerDark("1-1") {
+		t.Fatal("screen-off owner not dark")
+	}
+	h.devices["1-1"].Owner = ""
+	if h.ownerDark("1-1") {
+		t.Fatal("no owner should stay lit")
+	}
+}

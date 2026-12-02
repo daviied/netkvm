@@ -42,8 +42,10 @@ type Hello struct {
 	Password string `json:"password"`
 	OS       string `json:"os"`
 	Version  string `json:"version"`
-	USB      bool   `json:"usb"`            // client can attach USB/IP devices
-	WiFi     bool   `json:"wifi,omitempty"` // client wants Wi-Fi mode (UDP motion)
+	USB      bool   `json:"usb"`             // client can attach USB/IP devices
+	WiFi     bool   `json:"wifi,omitempty"`  // client wants Wi-Fi mode (UDP motion)
+	Power    string `json:"power,omitempty"` // active, screen_off, sleep
+	MAC      string `json:"mac,omitempty"`   // of the interface that reaches the host (Wake-on-LAN)
 }
 
 type Welcome struct {
@@ -73,6 +75,9 @@ type Client struct {
 	Addr   string `json:"addr"`
 	Online bool   `json:"online"`
 	USB    bool   `json:"usb"`
+	Power  string `json:"power,omitempty"` // active, screen_off, sleep (online clients)
+	MAC    string `json:"mac,omitempty"`
+	WoL    bool   `json:"wol"` // host wakes it with Wake-on-LAN on a key press
 }
 
 type State struct {
@@ -81,10 +86,11 @@ type State struct {
 	Clients []Client `json:"clients"`
 }
 
-// Request actions: "take", "release", "take_all", "release_all".
+// Request actions: "take", "release", "take_all", "release_all", "power".
 type Request struct {
 	Action string `json:"action"`
 	Device string `json:"device,omitempty"`
+	Power  string `json:"power,omitempty"` // for "power"
 }
 
 var ErrFrameTooBig = errors.New("frame too big")

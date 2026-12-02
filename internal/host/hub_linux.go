@@ -56,6 +56,9 @@ type Hub struct {
 	udpSessions map[uint64]*clientConn
 	upd         *update.Checker
 	logi        *logiMgr
+	started     time.Time
+	offline     map[string]time.Time // client name -> when it disconnected
+	wolSent     map[string]time.Time
 	Version     string
 	Fingerprint string
 }
@@ -69,6 +72,9 @@ func NewHub(cfg *Config, cfgPath string) *Hub {
 		pressed:     map[uint16]bool{},
 		swallowed:   map[uint16]bool{},
 		udpSessions: map[uint64]*clientConn{},
+		started:     time.Now(),
+		offline:     map[string]time.Time{},
+		wolSent:     map[string]time.Time{},
 		dirty:       make(chan struct{}, 1),
 		saveCh:      make(chan struct{}, 1),
 	}
@@ -352,6 +358,7 @@ func (h *Hub) handleKey(d *Device, ev rawEvent) {
 	c := h.clients[d.Owner]
 	switch ev.Value {
 	case 1:
+		h.maybeWake(d.Owner)
 		if c != nil {
 			c.send(proto.KeyFrame(proto.MsgKey, code, 1))
 			d.sentKeys[code] = true
@@ -376,6 +383,7 @@ func (h *Hub) handleButton(d *Device, ev rawEvent) {
 		c.syncMotion()
 	}
 	if ev.Value == 1 {
+		h.maybeWake(d.Owner)
 		if c != nil {
 			c.send(proto.KeyFrame(proto.MsgButton, ev.Code, 1))
 			d.sentBtns[ev.Code] = true
@@ -495,6 +503,7 @@ func (h *Hub) setOwner(d *Device, owner string) {
 	h.devCfg(d.Key).Owner = owner
 	h.markSave()
 	h.markDirty()
+	h.powerChanged()
 }
 
 // ---- USB/IP access control ----
@@ -546,7 +555,10 @@ func (h *Hub) stateFor(you string) proto.State {
 	for _, n := range h.allClientNames() {
 		c := proto.Client{Name: n}
 		if cc := h.clients[n]; cc != nil {
-			c.Online, c.OS, c.Addr, c.USB = true, cc.os, cc.ip, cc.usb
+			c.Online, c.OS, c.Addr, c.USB, c.Power = true, cc.os, cc.ip, cc.usb, cc.power
+		}
+		if cfg := h.cfg.Clients[n]; cfg != nil {
+			c.MAC, c.WoL = cfg.MAC, cfg.WoL
 		}
 		st.Clients = append(st.Clients, c)
 	}
@@ -583,6 +595,17 @@ func (h *Hub) handleRequest(from string, r proto.Request) {
 			h.setOwner(d, from)
 		} else if d.Owner == from {
 			h.setOwner(d, "")
+		}
+	case "power":
+		c := h.clients[from]
+		if c == nil || (r.Power != powerActive && r.Power != powerScreenOff && r.Power != powerSleep) {
+			return
+		}
+		if c.power != r.Power {
+			logf("client %s: power %s", from, r.Power)
+			c.power = r.Power
+			h.markDirty()
+			h.powerChanged()
 		}
 	case "take_all":
 		h.switchAll(from)

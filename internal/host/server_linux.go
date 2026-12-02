@@ -27,6 +27,7 @@ import (
 type clientConn struct {
 	name, os, ip string
 	usb          bool
+	power        string     // active, screen_off, sleep
 	wifi         *wifiState // nil unless the client asked for Wi-Fi mode
 	conn         net.Conn
 	out          chan []byte
@@ -167,8 +168,11 @@ func (h *Hub) handleClient(conn *tls.Conn) {
 		return
 	}
 	conn.SetDeadline(time.Time{})
-	c := &clientConn{name: name, os: hello.OS, ip: ip, usb: hello.USB, conn: conn,
+	c := &clientConn{name: name, os: hello.OS, ip: ip, usb: hello.USB, conn: conn, power: powerActive,
 		out: make(chan []byte, 8192), closed: make(chan struct{})}
+	if hello.Power == powerScreenOff || hello.Power == powerSleep {
+		c.power = hello.Power
+	}
 
 	welcome := proto.Welcome{OK: true, Name: name}
 	if hello.WiFi {
@@ -199,6 +203,23 @@ func (h *Hub) handleClient(conn *tls.Conn) {
 		h.cfg.KnownClients = append(h.cfg.KnownClients, name)
 		h.markSave()
 	}
+	if h.cfg.Clients == nil {
+		h.cfg.Clients = map[string]*ClientCfg{}
+	}
+	cc := h.cfg.Clients[name]
+	if cc == nil {
+		cc = &ClientCfg{}
+		h.cfg.Clients[name] = cc
+	}
+	if (hello.MAC != "" && cc.MAC != hello.MAC) || cc.LastIP != ip {
+		if hello.MAC != "" {
+			cc.MAC = hello.MAC
+		}
+		cc.LastIP = ip
+		h.markSave()
+	}
+	delete(h.offline, name)
+	h.powerChanged()
 	wf, _ := proto.JSONFrame(proto.MsgWelcome, welcome)
 	c.out <- wf
 	sf, _ := proto.JSONFrame(proto.MsgState, h.stateFor(name))
@@ -252,7 +273,9 @@ func (h *Hub) handleClient(conn *tls.Conn) {
 				clear(d.sentBtns)
 			}
 		}
+		h.offline[name] = time.Now()
 		h.markDirty()
+		h.powerChanged()
 	}
 	h.mu.Unlock()
 	logf("client %s disconnected", name)

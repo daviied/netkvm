@@ -39,6 +39,7 @@ func (h *Hub) ServeWeb(addr string) error {
 	mux.HandleFunc("POST /api/hotkeys", ws.auth(ws.hotkeys))
 	mux.HandleFunc("POST /api/password", ws.auth(ws.password))
 	mux.HandleFunc("POST /api/forget", ws.auth(ws.forget))
+	mux.HandleFunc("POST /api/client", ws.auth(ws.clientSettings))
 	mux.HandleFunc("POST /api/update", ws.auth(ws.updateAction))
 	mux.HandleFunc("GET /api/logi", ws.auth(ws.logiList))
 	mux.HandleFunc("POST /api/logi", ws.auth(ws.logiSave))
@@ -275,6 +276,32 @@ func (ws *webServer) password(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]bool{"ok": true})
 }
 
+func (ws *webServer) clientSettings(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Name string `json:"name"`
+		WoL  bool   `json:"wol"`
+	}
+	if !readJSON(r, &req) || req.Name == "" {
+		http.Error(w, "bad request", 400)
+		return
+	}
+	h := ws.h
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.cfg.Clients == nil {
+		h.cfg.Clients = map[string]*ClientCfg{}
+	}
+	cc := h.cfg.Clients[req.Name]
+	if cc == nil {
+		cc = &ClientCfg{}
+		h.cfg.Clients[req.Name] = cc
+	}
+	cc.WoL = req.WoL
+	h.markSave()
+	h.markDirty()
+	writeJSON(w, map[string]bool{"ok": true})
+}
+
 func (ws *webServer) forget(w http.ResponseWriter, r *http.Request) {
 	var req struct{ Name string }
 	if !readJSON(r, &req) {
@@ -291,6 +318,7 @@ func (ws *webServer) forget(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	h.cfg.KnownClients = keep
+	delete(h.cfg.Clients, req.Name)
 	h.markSave()
 	h.markDirty()
 	writeJSON(w, map[string]bool{"ok": true})

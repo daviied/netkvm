@@ -48,13 +48,17 @@ function render(resetHotkeys) {
   $('switchSel').value = '';
 
   $('clients').replaceChildren(...S.clients.map(c => el('tr', {},
-    el('td', {}, el('span', { class: 'dot' + (c.online ? ' on' : '') }), c.name),
+    el('td', {}, el('span', { class: 'dot' + (c.online ? ' on' : '') }), c.name,
+      c.online && c.power && c.power !== 'active' ? el('span', { class: 'mut' }, c.power === 'sleep' ? ' (going to sleep)' : ' (screen off)') : null),
     el('td', { 'data-l': 'Address' }, c.addr || '—'),
     el('td', { 'data-l': 'OS' }, c.os || '—'),
     el('td', { 'data-l': 'USB/IP' }, c.online ? (c.usb ? 'yes' : 'no') : '—'),
+    el('td', { 'data-l': 'Wake-on-LAN' }, c.mac
+      ? el('label', { title: c.mac }, el('input', { type: 'checkbox', checked: c.wol, onchange: e => api('client', { name: c.name, wol: e.target.checked }) }), ' ', el('span', { class: 'mut' }, c.mac))
+      : el('span', { class: 'mut' }, 'reconnect client to read MAC')),
     el('td', {}, c.online ? '' : el('button', { class: 'danger', onclick: () => api('forget', { name: c.name }).then(() => refresh()) }, 'Forget')),
   )));
-  if (!S.clients.length) $('clients').append(el('tr', {}, el('td', { colspan: 5, class: 'mut' }, 'No clients yet.')));
+  if (!S.clients.length) $('clients').append(el('tr', {}, el('td', { colspan: 6, class: 'mut' }, 'No clients yet.')));
 
   $('devices').replaceChildren(...S.devices.map(d => {
     const mode = el('select', { onchange: e => api('device', { id: d.id, mode: e.target.value }).then(() => refresh()) },
@@ -247,6 +251,7 @@ function renderLogi() {
     kids.push(el('h3', {}, el('span', { class: 'dot' + (dev.online ? ' on' : '') }), dev.name,
       el('span', { class: 'mut' }, [dev.kind, bat, dev.firmware ? 'FW ' + dev.firmware : ''].filter(Boolean).join(' · '))));
     if (!dev.online) kids.push(el('div', { class: 'mut' }, 'Offline or asleep. Move it or press a key to wake it, then press Refresh.'));
+    if (dev.dark) kids.push(el('div', { class: 'mut' }, 'Backlight is off because its computer sleeps or has the screen off. It comes back on wake.'));
     if (dev.dpi && dev.dpi.choices && dev.dpi.choices.length) {
       const c = dev.dpi.choices, step = c.length > 1 ? c[1] - c[0] : 50;
       kids.push(el('h4', {}, 'Pointer'), el('div', { class: 'row' }, 'Speed',

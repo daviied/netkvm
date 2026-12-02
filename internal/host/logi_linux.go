@@ -46,8 +46,11 @@ type logiDev struct {
 	name      string
 	kind      string
 	fw        string
-	reprog    byte // feature index of REPROG_CONTROLS_V4 (0 = none)
-	wds       byte // feature index of wireless device status (0 = none)
+	backlight bool    // has BACKLIGHT2
+	dark      bool    // backlight turned off because the owner sleeps
+	restore   *[2]int // backlight mode, level to restore after dark
+	reprog    byte    // feature index of REPROG_CONTROLS_V4 (0 = none)
+	wds       byte    // feature index of wireless device status (0 = none)
 	controls  []hidpp.Control
 	held      map[uint16]bool
 	gesture   bool // gesture button down
@@ -64,6 +67,9 @@ func (h *Hub) StartLogitech() {
 }
 
 func (m *logiMgr) poke() {
+	if m == nil {
+		return
+	}
 	select {
 	case m.kick <- struct{}{}:
 	default:
@@ -137,9 +143,12 @@ func (m *logiMgr) pass() {
 				ld.probe = false
 				ld.lastTry = time.Now()
 			}
+			online, bl := ld.online, ld.backlight
 			m.mu.Unlock()
 			if due {
 				m.probe(ld)
+			} else if online && bl {
+				m.syncDark(ld, false)
 			}
 		}
 	}
@@ -171,6 +180,7 @@ func (m *logiMgr) probe(ld *logiDev) {
 		return
 	}
 	kind, fw := d.Kind(), d.Firmware()
+	backlight := d.Has(hidpp.FBacklight2)
 	reprog, _ := d.FeatureIndex(hidpp.FReprog)
 	wds, _ := d.FeatureIndex(0x1D4B)
 	var ctl []hidpp.Control
@@ -180,6 +190,7 @@ func (m *logiMgr) probe(ld *logiDev) {
 	m.mu.Lock()
 	first := !ld.online || ld.name != name
 	ld.name, ld.kind, ld.fw, ld.reprog, ld.wds, ld.controls = name, kind, fw, reprog, wds, ctl
+	ld.backlight, ld.dark = backlight, false
 	ld.online, ld.cache = true, nil
 	ld.held, ld.downActs, ld.gesture = map[uint16]bool{}, map[uint16]LogiAction{}, false
 	m.mu.Unlock()
@@ -189,6 +200,62 @@ func (m *logiMgr) probe(ld *logiDev) {
 	if err := m.apply(ld); err != nil {
 		logf("logitech: %s: %v", name, err)
 	}
+	if backlight {
+		m.syncDark(ld, true)
+	}
+}
+
+// syncDark turns the backlight off while the owning computer sleeps or has
+// its screen off, and restores it after. force = the device just connected.
+func (m *logiMgr) syncDark(ld *logiDev, force bool) {
+	want := m.h.ownerDark(ld.node.n.BusID)
+	m.mu.Lock()
+	cur, name := ld.dark, ld.name
+	m.mu.Unlock()
+	if want == cur && !(force && want) {
+		return
+	}
+	d := ld.d
+	if want {
+		m.mu.Lock()
+		needRead := ld.restore == nil
+		m.mu.Unlock()
+		if needRead {
+			if b, err := d.Backlight(); err == nil && b.Mode != 0xFF {
+				m.mu.Lock()
+				ld.restore = &[2]int{b.Mode, b.Level}
+				m.mu.Unlock()
+			}
+		}
+		if err := d.SetBacklight(0xFF, 0); err != nil {
+			logf("logitech: %s: backlight off: %v", name, err)
+			return
+		}
+		if !cur {
+			logf("logitech: %s: backlight off (computer asleep or screen off)", name)
+		}
+	} else {
+		c := m.cfgFor(name)
+		mode, level := 1, 0 // automatic if nothing is known
+		m.mu.Lock()
+		if c.BacklightMode != 0 {
+			mode, level = c.BacklightMode, c.BacklightLevel
+		} else if ld.restore != nil {
+			mode, level = ld.restore[0], ld.restore[1]
+		}
+		m.mu.Unlock()
+		if err := d.SetBacklight(mode, level); err != nil {
+			logf("logitech: %s: backlight restore: %v", name, err)
+			return
+		}
+		logf("logitech: %s: backlight restored", name)
+	}
+	m.mu.Lock()
+	ld.dark, ld.cache = want, nil
+	if !want {
+		ld.restore = nil
+	}
+	m.mu.Unlock()
 }
 
 func (m *logiMgr) setOnline(ld *logiDev, on bool) {
@@ -249,7 +316,7 @@ func (m *logiMgr) apply(ld *logiDev) error {
 	if c.ThumbInvert != nil && d.Has(hidpp.FThumbWheel) {
 		try("thumb wheel", d.SetThumbInvert(*c.ThumbInvert))
 	}
-	if c.BacklightMode != 0 && d.Has(hidpp.FBacklight2) {
+	if c.BacklightMode != 0 && d.Has(hidpp.FBacklight2) && !m.h.ownerDark(ld.node.n.BusID) {
 		try("backlight", d.SetBacklight(c.BacklightMode, c.BacklightLevel))
 	}
 	if c.FnSwap != nil && (d.Has(hidpp.FFnInversion) || d.Has(hidpp.FFnInversionNew) || d.Has(hidpp.FFnInversionK)) {
@@ -480,6 +547,7 @@ type LogiInfo struct {
 	FnSwap      *bool             `json:"fn_swap,omitempty"`
 	Controls    []hidpp.Control   `json:"controls,omitempty"`
 	Gestures    bool              `json:"gestures"`
+	Dark        bool              `json:"dark"` // backlight off: the computer sleeps
 	Settings    *LogiCfg          `json:"settings"`
 	Error       string            `json:"error,omitempty"`
 }
@@ -517,7 +585,7 @@ func (m *logiMgr) info(ld *logiDev, fresh bool) *LogiInfo {
 		return &c
 	}
 	inf := &LogiInfo{ID: m.id(ld), Name: ld.name, Kind: ld.kind, Firmware: ld.fw, Online: ld.online,
-		Receiver: ld.node.n.BusID}
+		Receiver: ld.node.n.BusID, Dark: ld.dark}
 	for _, ct := range ld.controls {
 		if ct.Divertable {
 			inf.Controls = append(inf.Controls, ct)

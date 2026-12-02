@@ -43,6 +43,7 @@ func main() {
 	go func() { log.Fatal(c.ServeUI(ln)) }()
 	go c.Run()
 	c.StartUpdater()
+	c.StartPowerWatch()
 	if cfg.Host == "" {
 		client.OpenBrowser(client.UIURL(*cfg))
 	}
