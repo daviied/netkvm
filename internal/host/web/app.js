@@ -144,7 +144,10 @@ function renderBacklight(b) {
   if (!opts.some(o => o[0] === b.idle_sec)) opts.push([b.idle_sec, b.idle_sec + ' seconds']);
   $('blIdle').replaceChildren(...opts.map(([v, t]) => el('option', { value: v, selected: v === b.idle_sec }, t)));
   $('blSleep').checked = !b.keep_on_sleep;
+  const kb = (S.devices || []).filter(d => d.keyboard && d.mode === 'input').map(d => d.name);
+  $('blKbds').textContent = kb.length ? 'Keyboards: ' + kb.join(', ') : 'No keyboards in input mode.';
 }
+$('kbdSleepBtn').onclick = () => $('kbdSleep').scrollIntoView({ behavior: 'smooth' });
 function saveBacklight() {
   api('backlight', { idle_sec: +$('blIdle').value, keep_on_sleep: !$('blSleep').checked }).then(() => refresh());
 }

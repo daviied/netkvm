@@ -562,7 +562,7 @@ func (h *Hub) stateFor(you string) proto.State {
 		}
 		st.Devices = append(st.Devices, proto.Device{
 			ID: d.ID, Name: d.Name, Kind: d.Mode, Owner: d.Owner, AttachedTo: d.attachedTo,
-			Follow: d.Follow, VID: d.VID, PID: d.PID,
+			Follow: d.Follow, VID: d.VID, PID: d.PID, Keyboard: d.kbd,
 		})
 	}
 	for _, n := range h.allClientNames() {

@@ -23,6 +23,9 @@ button.danger{color:var(--bad)}
 .kbd{display:inline-block;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:1px 6px;margin:1px;font-size:13px;background:var(--bg)}
 .rec{outline:2px solid var(--acc)}
 #login{max-width:340px;margin:15vh auto;display:grid;gap:10px}
+section.hl{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc) inset}
+section.hl h2{color:var(--fg)}
+a{color:var(--acc)}
 .cards{display:grid;gap:12px}
 .card{border:1px solid var(--line);border-radius:8px;padding:12px;display:grid;gap:8px}
 .card h3{margin:0;font-size:15px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}

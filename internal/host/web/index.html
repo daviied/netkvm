@@ -21,9 +21,22 @@
   <header>
     <h1>NetKVM Host</h1>
     <select id="switchSel" aria-label="Switch all devices"></select>
+    <button id="kbdSleepBtn" title="Keyboard sleep settings">Keyboard sleep</button>
     <button id="logout">Log out</button>
   </header>
   <main>
+    <section id="kbdSleep" class="hl">
+      <h2>Keyboard sleep — all keyboards</h2>
+      <div class="row">
+        <label>Turn keyboard backlights off after
+          <select id="blIdle"></select> with no keyboard or mouse use</label>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <label><input id="blSleep" type="checkbox"> Also turn them off while the computer that has the keyboard sleeps or turns its screen off</label>
+      </div>
+      <div class="mut" id="blKbds" style="margin-top:8px"></div>
+      <p class="mut">A key press or mouse movement turns them back on. Logitech keyboards are switched over HID++; other USB keyboards (e.g. Keychron) are put in USB sleep, as a sleeping PC does.</p>
+    </section>
     <section>
       <h2>Computers</h2>
       <table class="resp"><thead><tr><th>Name</th><th>Address</th><th>OS</th><th>USB/IP</th><th>Wake-on-LAN</th><th></th></tr></thead><tbody id="clients"></tbody></table>
@@ -40,21 +53,10 @@
       <div class="row" style="margin-top:10px"><button id="addHk">Add hotkey</button><span class="mut">Click a combo, then press the keys. Hotkeys switch every device with "Hotkey switch" on.</span></div>
     </section>
     <section>
-      <h2>Keyboard backlight</h2>
-      <div class="row">
-        <label>Turn off when keyboard and mouse are idle for
-          <select id="blIdle"></select></label>
-      </div>
-      <div class="row" style="margin-top:8px">
-        <label><input id="blSleep" type="checkbox"> Turn off while the computer that has the keyboard sleeps or turns its screen off</label>
-      </div>
-      <p class="mut">Applies to all keyboards. Logitech keyboards are switched over HID++. Other USB keyboards (e.g. Keychron) are put in USB sleep, as a sleeping PC does, which turns their backlight off. A key press or mouse movement turns them back on.</p>
-    </section>
-    <section>
       <h2>Logitech devices</h2>
       <div id="logi" class="cards"></div>
       <div class="row" style="margin-top:10px"><button id="logiRefresh">Refresh</button><span id="logiMsg" class="mut"></span></div>
-      <p class="mut">Settings are stored on the host and sent to the device each time it connects. Remapped buttons and gestures run on the host, so they work on every computer.</p>
+      <p class="mut">Settings are stored on the host and sent to the device each time it connects. Remapped buttons and gestures run on the host, so they work on every computer. Backlight sleep timing is under <a href="#kbdSleep">Keyboard sleep</a> at the top.</p>
     </section>
     <section>
       <h2>Updates</h2>

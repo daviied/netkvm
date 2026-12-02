@@ -150,6 +150,7 @@ type webDevice struct {
 	AttachedTo string `json:"attached_to"`
 	Error      string `json:"error"`
 	Nodes      int    `json:"nodes"`
+	Keyboard   bool   `json:"keyboard"`
 }
 
 func (ws *webServer) state(w http.ResponseWriter, r *http.Request) {
@@ -161,7 +162,7 @@ func (ws *webServer) state(w http.ResponseWriter, r *http.Request) {
 	for _, d := range h.devices {
 		devs = append(devs, webDevice{ID: d.ID, Name: d.Name, VID: d.VID, PID: d.PID, Mode: d.Mode,
 			CfgMode: d.CfgMode, Owner: d.Owner, Follow: d.Follow, AttachedTo: d.attachedTo,
-			Error: d.bindErr, Nodes: len(d.readers)})
+			Error: d.bindErr, Nodes: len(d.readers), Keyboard: d.kbd})
 	}
 	sort.Slice(devs, func(i, j int) bool { return devs[i].ID < devs[j].ID })
 	st := h.stateFor("")

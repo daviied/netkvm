@@ -67,6 +67,7 @@ type Device struct {
 	Follow     bool   `json:"follow"`
 	VID        string `json:"vid"`
 	PID        string `json:"pid"`
+	Keyboard   bool   `json:"keyboard,omitempty"`
 }
 
 type Client struct {
