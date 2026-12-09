@@ -15,6 +15,7 @@ button,select,input{font:inherit;color:var(--fg);background:var(--bg);border:1px
 button{cursor:pointer}
 button.pri{background:var(--acc);border-color:var(--acc);color:#fff}
 button.danger{color:var(--bad)}
+button.small{padding:2px 8px;font-size:13px;margin-top:4px}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--mut);margin-right:6px}
 .dot.on{background:var(--ok)}
 .mut{color:var(--mut);font-size:13px}

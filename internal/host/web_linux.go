@@ -41,6 +41,7 @@ func (h *Hub) ServeWeb(addr string) error {
 	mux.HandleFunc("POST /api/forget", ws.auth(ws.forget))
 	mux.HandleFunc("POST /api/client", ws.auth(ws.clientSettings))
 	mux.HandleFunc("POST /api/backlight", ws.auth(ws.backlight))
+	mux.HandleFunc("POST /api/powercycle", ws.auth(ws.powerCycle))
 	mux.HandleFunc("POST /api/update", ws.auth(ws.updateAction))
 	mux.HandleFunc("GET /api/logi", ws.auth(ws.logiList))
 	mux.HandleFunc("POST /api/logi", ws.auth(ws.logiSave))
@@ -151,6 +152,7 @@ type webDevice struct {
 	Error      string `json:"error"`
 	Nodes      int    `json:"nodes"`
 	Keyboard   bool   `json:"keyboard"`
+	Cycling    bool   `json:"cycling"`
 }
 
 func (ws *webServer) state(w http.ResponseWriter, r *http.Request) {
@@ -162,7 +164,7 @@ func (ws *webServer) state(w http.ResponseWriter, r *http.Request) {
 	for _, d := range h.devices {
 		devs = append(devs, webDevice{ID: d.ID, Name: d.Name, VID: d.VID, PID: d.PID, Mode: d.Mode,
 			CfgMode: d.CfgMode, Owner: d.Owner, Follow: d.Follow, AttachedTo: d.attachedTo,
-			Error: d.bindErr, Nodes: len(d.readers), Keyboard: d.kbd})
+			Error: d.bindErr, Nodes: len(d.readers), Keyboard: d.kbd, Cycling: h.cycling[d.ID]})
 	}
 	sort.Slice(devs, func(i, j int) bool { return devs[i].ID < devs[j].ID })
 	st := h.stateFor("")
@@ -323,6 +325,25 @@ func (ws *webServer) backlight(w http.ResponseWriter, r *http.Request) {
 	if h.logi != nil {
 		h.logi.wake()
 	}
+	writeJSON(w, map[string]bool{"ok": true})
+}
+
+func (ws *webServer) powerCycle(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		ID string `json:"id"`
+	}
+	if !readJSON(r, &req) || req.ID == "" {
+		http.Error(w, "bad request", 400)
+		return
+	}
+	ws.h.mu.Lock()
+	ok := ws.h.devices[req.ID] != nil && !ws.h.cycling[req.ID]
+	ws.h.mu.Unlock()
+	if !ok {
+		http.Error(w, "no such device, or already power cycling", 409)
+		return
+	}
+	go ws.h.PowerCycle(req.ID)
 	writeJSON(w, map[string]bool{"ok": true})
 }
 

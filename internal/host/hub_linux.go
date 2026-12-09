@@ -62,6 +62,7 @@ type Hub struct {
 	offline     map[string]time.Time // client name -> when it disconnected
 	wolSent     map[string]time.Time
 	lastInput   time.Time       // any keyboard/mouse input (backlight idle timer)
+	cycling     map[string]bool // bus ids being power cycled
 	usbDark     map[string]bool // plain USB keyboards put in USB suspend
 	usbIdle     map[string]bool // ... only because of idleness
 	usbIdleAny  atomic.Bool
@@ -82,6 +83,7 @@ func NewHub(cfg *Config, cfgPath string) *Hub {
 		offline:     map[string]time.Time{},
 		wolSent:     map[string]time.Time{},
 		usbDark:     map[string]bool{},
+		cycling:     map[string]bool{},
 		usbIdle:     map[string]bool{},
 		dirty:       make(chan struct{}, 1),
 		saveCh:      make(chan struct{}, 1),

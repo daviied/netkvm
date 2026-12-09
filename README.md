@@ -83,6 +83,8 @@ Hotkeys are detected on the host, so they work no matter which computer has the 
 
 Tip: set a keyboard to `usb` if you need it at a Windows login/UAC screen (see limits).
 
+**Power cycle** (Devices table): turns the device's USB port off for 2 s and on again, like unplugging it. Real power is cut only on hubs with per-port power switching (most cheap hubs switch all ports together, so the device only disconnects and reconnects). If the port cannot be switched, the host sends a USB reset instead.
+
 USB devices stay on their normal host driver until a client imports them. Some devices (for example the HP Prime calculator) reset when nobody polls them, so they are bound to USB/IP only at import time and returned when the client lets go.
 
 ## Wi-Fi mode

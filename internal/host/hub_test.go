@@ -261,3 +261,19 @@ func TestIdleFor(t *testing.T) {
 		t.Fatal("touch did not reset idle")
 	}
 }
+
+func TestPortPath(t *testing.T) {
+	cases := map[string]string{
+		"9-8.3.2": "/sys/bus/usb/devices/9-8.3/9-8.3:1.0/9-8.3-port2",
+		"9-4":     "/sys/bus/usb/devices/usb9/9-0:1.0/usb9-port4",
+		"1-2.10":  "/sys/bus/usb/devices/1-2/1-2:1.0/1-2-port10",
+	}
+	for in, want := range cases {
+		if got, err := portPath(in); err != nil || got != want {
+			t.Errorf("portPath(%q) = %q, %v", in, got, err)
+		}
+	}
+	if _, err := portPath("usb9"); err == nil {
+		t.Error("bad id accepted")
+	}
+}

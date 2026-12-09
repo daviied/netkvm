@@ -73,7 +73,11 @@ function render(resetHotkeys) {
       el('td', { 'data-l': 'Mode' }, mode),
       el('td', { 'data-l': 'Computer' }, owner),
       el('td', { 'data-l': 'Hotkey switch' }, follow),
-      el('td', { 'data-l': 'Status' }, el('span', { class: 'mut' }, status), d.error ? el('div', { class: 'err' }, d.error) : null),
+      el('td', { 'data-l': 'Status' }, el('span', { class: 'mut' }, d.cycling ? 'power cycling…' : status), d.error ? el('div', { class: 'err' }, d.error) : null,
+        el('div', {}, el('button', {
+          class: 'small', disabled: !!d.cycling, title: 'Turn its USB port off and on again (like unplugging it)',
+          onclick: () => { if (confirm('Power cycle ' + d.name + '? It disconnects for a few seconds.')) api('powercycle', { id: d.id }).then(() => refresh()).catch(e => alert(e.message)); }
+        }, 'Power cycle'))),
     );
   }));
   if (!S.devices.length) $('devices').append(el('tr', {}, el('td', { colspan: 5, class: 'mut' }, 'No USB devices found. Pass them through to this VM in Proxmox.')));
