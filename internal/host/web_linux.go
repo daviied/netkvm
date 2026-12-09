@@ -42,6 +42,7 @@ func (h *Hub) ServeWeb(addr string) error {
 	mux.HandleFunc("POST /api/client", ws.auth(ws.clientSettings))
 	mux.HandleFunc("POST /api/backlight", ws.auth(ws.backlight))
 	mux.HandleFunc("POST /api/powercycle", ws.auth(ws.powerCycle))
+	mux.HandleFunc("POST /api/gdb", ws.auth(ws.gdbSettings))
 	mux.HandleFunc("POST /api/update", ws.auth(ws.updateAction))
 	mux.HandleFunc("GET /api/logi", ws.auth(ws.logiList))
 	mux.HandleFunc("POST /api/logi", ws.auth(ws.logiSave))
@@ -140,19 +141,21 @@ func (ws *webServer) logout(w http.ResponseWriter, r *http.Request) {
 }
 
 type webDevice struct {
-	ID         string `json:"id"`
-	Name       string `json:"name"`
-	VID        string `json:"vid"`
-	PID        string `json:"pid"`
-	Mode       string `json:"mode"`
-	CfgMode    string `json:"cfg_mode"`
-	Owner      string `json:"owner"`
-	Follow     bool   `json:"follow"`
-	AttachedTo string `json:"attached_to"`
-	Error      string `json:"error"`
-	Nodes      int    `json:"nodes"`
-	Keyboard   bool   `json:"keyboard"`
-	Cycling    bool   `json:"cycling"`
+	ID         string   `json:"id"`
+	Name       string   `json:"name"`
+	VID        string   `json:"vid"`
+	PID        string   `json:"pid"`
+	Mode       string   `json:"mode"`
+	CfgMode    string   `json:"cfg_mode"`
+	Owner      string   `json:"owner"`
+	Follow     bool     `json:"follow"`
+	AttachedTo string   `json:"attached_to"`
+	Error      string   `json:"error"`
+	Nodes      int      `json:"nodes"`
+	Keyboard   bool     `json:"keyboard"`
+	Cycling    bool     `json:"cycling"`
+	STLink     bool     `json:"stlink"`
+	GDB        *GDBInfo `json:"gdb,omitempty"`
 }
 
 func (ws *webServer) state(w http.ResponseWriter, r *http.Request) {
@@ -164,7 +167,8 @@ func (ws *webServer) state(w http.ResponseWriter, r *http.Request) {
 	for _, d := range h.devices {
 		devs = append(devs, webDevice{ID: d.ID, Name: d.Name, VID: d.VID, PID: d.PID, Mode: d.Mode,
 			CfgMode: d.CfgMode, Owner: d.Owner, Follow: d.Follow, AttachedTo: d.attachedTo,
-			Error: d.bindErr, Nodes: len(d.readers), Keyboard: d.kbd, Cycling: h.cycling[d.ID]})
+			Error: d.bindErr, Nodes: len(d.readers), Keyboard: d.kbd, Cycling: h.cycling[d.ID],
+			STLink: isSTLink(d.VID, d.PID), GDB: h.gdbInfo(d)})
 	}
 	sort.Slice(devs, func(i, j int) bool { return devs[i].ID < devs[j].ID })
 	st := h.stateFor("")
@@ -215,6 +219,16 @@ func (ws *webServer) device(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Mode != nil {
 		switch *req.Mode {
+		case "gdb":
+			if !isSTLink(d.VID, d.PID) {
+				http.Error(w, "GDB mode is only for ST-Link probes", 400)
+				return
+			}
+			dc.Mode, d.CfgMode = "gdb", "gdb"
+			if d.Mode != "gdb" {
+				h.applyMode(d, "gdb")
+			}
+			h.gdbPorts(dc)
 		case "auto", "input", "usb", "ignore":
 			dc.Mode, d.CfgMode = *req.Mode, *req.Mode
 			if *req.Mode != "auto" && *req.Mode != d.Mode {
@@ -344,6 +358,53 @@ func (ws *webServer) powerCycle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	go ws.h.PowerCycle(req.ID)
+	writeJSON(w, map[string]bool{"ok": true})
+}
+
+func (ws *webServer) gdbSettings(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		ID     string  `json:"id"`
+		Target *string `json:"target"` // "" = auto
+		Baud   *int    `json:"baud"`
+	}
+	if !readJSON(r, &req) {
+		http.Error(w, "bad request", 400)
+		return
+	}
+	h := ws.h
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	d := h.devices[req.ID]
+	if d == nil || !isSTLink(d.VID, d.PID) {
+		http.Error(w, "no such ST-Link", 404)
+		return
+	}
+	dc := h.devCfg(d.Key)
+	if req.Target != nil {
+		t := *req.Target
+		ok := t == ""
+		for _, f := range STM32Families {
+			ok = ok || f == t
+		}
+		if !ok {
+			http.Error(w, "unknown target", 400)
+			return
+		}
+		dc.Target = t
+		h.restartGDB(d.ID)
+	}
+	if req.Baud != nil {
+		if _, ok := baudRates[*req.Baud]; !ok {
+			http.Error(w, "unsupported baud rate", 400)
+			return
+		}
+		dc.Baud = *req.Baud
+		if g := h.gdb[d.ID]; g != nil {
+			g.dropSerial() // the next connection uses the new rate
+		}
+	}
+	h.markSave()
+	h.markDirty()
 	writeJSON(w, map[string]bool{"ok": true})
 }
 

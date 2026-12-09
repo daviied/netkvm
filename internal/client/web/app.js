@@ -36,10 +36,12 @@ function render() {
     let where = d.owner || '(none)';
     if (d.kind === 'usb' && mine) where += d.attached_to === me ? ' · attached' : ' · attaching…';
     const err = S.usb_errors && S.usb_errors[d.id];
-    const canTake = d.kind === 'input' || S.usb_supported;
+    const canTake = d.kind === 'input' || d.kind === 'gdb' || S.usb_supported;
+    const hostIP = (S.settings && S.settings.host || '').replace(/:\d+$/, '');
+    const gdb = d.kind === 'gdb' ? el('div', { class: 'mut' }, 'GDB ' + hostIP + ':' + d.gdb_port + (d.serial_port ? ' · serial ' + hostIP + ':' + d.serial_port : '') + (d.status ? ' · ' + d.status : '')) : null;
     return el('tr', {},
-      el('td', {}, el('div', {}, d.name), el('div', { class: 'mut' }, d.id)),
-      el('td', { 'data-l': 'Type' }, d.kind === 'input' ? 'keyboard/mouse' : 'USB/IP'),
+      el('td', {}, el('div', {}, d.name), el('div', { class: 'mut' }, d.id), gdb),
+      el('td', { 'data-l': 'Type' }, d.kind === 'input' ? 'keyboard/mouse' : d.kind === 'gdb' ? 'GDB server' : 'USB/IP'),
       el('td', { 'data-l': 'Now on' }, el('b', {}, mine ? 'this computer' : where), err ? el('div', { class: 'err' }, err) : null),
       el('td', {}, mine ? el('button', { onclick: () => req('release', d.id) }, 'Release')
         : canTake ? el('button', { class: 'pri', onclick: () => req('take', d.id) }, 'Take') : el('span', { class: 'mut' }, 'n/a')),

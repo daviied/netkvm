@@ -26,9 +26,15 @@ type Hotkey struct {
 
 type DeviceCfg struct {
 	Name   string `json:"name,omitempty"`
-	Mode   string `json:"mode"` // auto, input, usb, ignore
+	Mode   string `json:"mode"` // auto, input, usb, gdb, ignore
 	Follow bool   `json:"follow"`
 	Owner  string `json:"owner,omitempty"`
+
+	// GDB mode (ST-Link)
+	GDBPort    int    `json:"gdb_port,omitempty"`
+	SerialPort int    `json:"serial_port,omitempty"`
+	Baud       int    `json:"baud,omitempty"`
+	Target     string `json:"target,omitempty"` // OpenOCD target, "" = auto-detect
 }
 
 type Config struct {

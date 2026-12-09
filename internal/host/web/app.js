@@ -62,12 +62,14 @@ function render(resetHotkeys) {
 
   $('devices').replaceChildren(...S.devices.map(d => {
     const mode = el('select', { onchange: e => api('device', { id: d.id, mode: e.target.value }).then(() => refresh()) },
-      ...[['auto', 'auto (' + d.mode + ')'], ['input', 'input'], ['usb', 'usb'], ['ignore', 'ignore']]
+      ...[['auto', 'auto (' + d.mode + ')'], ['input', 'input'], ['usb', 'usb'], ...(d.stlink ? [['gdb', 'gdb (debug over IP)']] : []), ['ignore', 'ignore']]
         .map(([v, t]) => el('option', { value: v, selected: v === d.cfg_mode }, t)));
     const owner = el('select', { onchange: e => api('device', { id: d.id, owner: e.target.value }).then(() => refresh()) },
       ...clientOptions(d.owner, [['', '(none)']]));
     const follow = el('input', { type: 'checkbox', checked: d.follow, onchange: e => api('device', { id: d.id, follow: e.target.checked }) });
     let status = d.mode === 'input' ? `${d.nodes} input node(s) grabbed` : d.mode === 'usb' ? (d.attached_to ? 'attached to ' + d.attached_to : 'exported, not attached') : d.mode;
+    const gdb = d.gdb ? gdbPanel(d) : null;
+    if (d.gdb) status = 'GDB: ' + d.gdb.status;
     return el('tr', {},
       el('td', {}, el('div', {}, d.name), el('div', { class: 'mut' }, `${d.id} · ${d.vid}:${d.pid}`)),
       el('td', { 'data-l': 'Mode' }, mode),
@@ -77,7 +79,7 @@ function render(resetHotkeys) {
         el('div', {}, el('button', {
           class: 'small', disabled: !!d.cycling, title: 'Turn its USB port off and on again (like unplugging it)',
           onclick: () => { if (confirm('Power cycle ' + d.name + '? It disconnects for a few seconds.')) api('powercycle', { id: d.id }).then(() => refresh()).catch(e => alert(e.message)); }
-        }, 'Power cycle'))),
+        }, 'Power cycle')), gdb),
     );
   }));
   if (!S.devices.length) $('devices').append(el('tr', {}, el('td', { colspan: 5, class: 'mut' }, 'No USB devices found. Pass them through to this VM in Proxmox.')));
@@ -87,6 +89,27 @@ function render(resetHotkeys) {
   $('fp').textContent = S.fingerprint;
   renderBacklight(S.backlight);
   renderUpdate(S.update);
+}
+
+const openLogs = new Set();
+// GDB mode details for an ST-Link (in the Devices table).
+function gdbPanel(d) {
+  const g = d.gdb, host = location.hostname;
+  const tgt = el('select', { onchange: e => api('gdb', { id: d.id, target: e.target.value }).then(() => refresh()) },
+    el('option', { value: '', selected: !g.target }, 'Auto-detect' + (g.active && !g.target ? ' (' + g.active + ')' : '')),
+    ...g.families.map(f => el('option', { value: f, selected: f === g.target }, f)));
+  const baud = el('select', { onchange: e => api('gdb', { id: d.id, baud: +e.target.value }).then(() => refresh()) },
+    ...[9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600, 1000000, 2000000].map(b => el('option', { value: b, selected: b === g.baud }, b + ' baud')));
+  const log = el('details', { ontoggle: e => e.target.open ? openLogs.add(d.id) : openLogs.delete(d.id), ...(openLogs.has(d.id) ? { open: '' } : {}) },
+    el('summary', { class: 'mut' }, 'OpenOCD log'),
+    el('pre', { class: 'log' }, (g.log || []).join('\n') || '(empty)'));
+  return el('div', { class: 'gdb' },
+    el('div', {}, 'GDB server: ', el('code', {}, host + ':' + g.gdb_port), g.chip ? el('span', { class: 'mut' }, ' · ' + g.chip) : null),
+    el('div', {}, 'Serial port: ', g.serial ? el('code', {}, host + ':' + g.serial_port) : el('span', { class: 'mut' }, 'none on this ST-Link'),
+      g.serial_busy ? el('span', { class: 'mut' }, ' (in use)') : null),
+    el('div', { class: 'row' }, 'Chip', tgt, g.serial ? baud : null),
+    el('div', { class: 'mut' }, 'Only the computer selected for this device can connect.'),
+    log);
 }
 
 function renderHotkeys() {

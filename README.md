@@ -87,6 +87,18 @@ Tip: set a keyboard to `usb` if you need it at a Windows login/UAC screen (see l
 
 USB devices stay on their normal host driver until a client imports them. Some devices (for example the HP Prime calculator) reset when nobody polls them, so they are bound to USB/IP only at import time and returned when the client lets go.
 
+## STM32 debugging over IP (GDB mode)
+
+Set an ST-Link's mode to **gdb** in the host web UI (Devices). The host then runs OpenOCD next to the probe (the host package recommends `openocd` and `stlink-tools`; install them with `sudo apt install openocd stlink-tools` if they are missing). The chip is detected automatically; pick the family by hand if detection fails.
+
+- **GDB server**: `host:3333` (next ST-Link: 3334, …). Only the computer selected for the device (by its IP) can connect.
+- **Serial port** (ST-Link virtual COM port): raw TCP on `host:5000` (next: 5001, …). Open it with PuTTY (*Raw*, or *Telnet* with negotiation off) or a TCP-to-COM tool. Set the baud rate in the web UI.
+
+**STM32CubeIDE**: *Run → Debug Configurations → STM32 C/C++ Application → your project → Debugger* tab:
+1. *Debug probe*: **ST-LINK (OpenOCD)**.
+2. Tick **Connect to remote GDB server**. *Host name*: the host IP. *Port number*: `3333`.
+3. Debug as usual (flashing, breakpoints and reset work through OpenOCD).
+
 ## Wi-Fi mode
 
 Clients on Wi-Fi get mouse movement over UDP (encrypted with AES-256-GCM; the key comes over the TLS link). Each packet carries running totals, so a lost packet never loses movement, and the host sends each update a few times. Clicks and keys stay on TCP. The client also pings the host often to keep the Wi-Fi radio awake.

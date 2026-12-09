@@ -15,6 +15,10 @@ button,select,input{font:inherit;color:var(--fg);background:var(--bg);border:1px
 button{cursor:pointer}
 button.pri{background:var(--acc);border-color:var(--acc);color:#fff}
 button.danger{color:var(--bad)}
+.gdb{margin-top:6px;display:grid;gap:4px;font-size:13px}
+.gdb select{padding:2px 6px;font-size:13px}
+code{font-family:ui-monospace,monospace;background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:0 4px}
+pre.log{max-height:200px;overflow:auto;font-size:11px;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px;white-space:pre-wrap}
 button.small{padding:2px 8px;font-size:13px;margin-top:4px}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--mut);margin-right:6px}
 .dot.on{background:var(--ok)}

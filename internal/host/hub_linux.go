@@ -63,6 +63,7 @@ type Hub struct {
 	wolSent     map[string]time.Time
 	lastInput   time.Time       // any keyboard/mouse input (backlight idle timer)
 	cycling     map[string]bool // bus ids being power cycled
+	gdb         map[string]*gdbServer
 	usbDark     map[string]bool // plain USB keyboards put in USB suspend
 	usbIdle     map[string]bool // ... only because of idleness
 	usbIdleAny  atomic.Bool
@@ -84,6 +85,7 @@ func NewHub(cfg *Config, cfgPath string) *Hub {
 		wolSent:     map[string]time.Time{},
 		usbDark:     map[string]bool{},
 		cycling:     map[string]bool{},
+		gdb:         map[string]*gdbServer{},
 		usbIdle:     map[string]bool{},
 		dirty:       make(chan struct{}, 1),
 		saveCh:      make(chan struct{}, 1),
@@ -238,6 +240,7 @@ func (h *Hub) scan() {
 			}
 		}
 	}
+	h.syncGDB()
 	if changed {
 		h.markDirty()
 	}
@@ -559,13 +562,17 @@ func (h *Hub) stateFor(you string) proto.State {
 	sort.Strings(ids)
 	for _, id := range ids {
 		d := h.devices[id]
-		if d.Mode != "input" && d.Mode != "usb" {
+		if d.Mode != "input" && d.Mode != "usb" && d.Mode != "gdb" {
 			continue
 		}
 		st.Devices = append(st.Devices, proto.Device{
 			ID: d.ID, Name: d.Name, Kind: d.Mode, Owner: d.Owner, AttachedTo: d.attachedTo,
 			Follow: d.Follow, VID: d.VID, PID: d.PID, Keyboard: d.kbd,
 		})
+		if gi := h.gdbInfo(d); gi != nil {
+			dv := &st.Devices[len(st.Devices)-1]
+			dv.GDBPort, dv.SerialPort, dv.Status = gi.GDBPort, gi.SerialPort, gi.Status
+		}
 	}
 	for _, n := range h.allClientNames() {
 		c := proto.Client{Name: n}

@@ -15,6 +15,7 @@ if [ "$PKG" = host ]; then
   install -m644 "$SRC/netkvm-host.service" "$ROOT/lib/systemd/system/"
   DESC="NetKVM host: shares USB keyboard, mouse and devices over the network"
   DEPS="systemd, kmod"
+  RECS="openocd, stlink-tools" # GDB mode for ST-Link probes
 else
   mkdir -p "$ROOT/usr/lib/udev/rules.d" "$ROOT/etc/sudoers.d" "$ROOT/etc/xdg/autostart" "$ROOT/usr/share/applications"
   install -m644 "$SRC/60-netkvm-uinput.rules" "$ROOT/usr/lib/udev/rules.d/"
@@ -23,6 +24,7 @@ else
   install -m644 "$SRC/netkvm-client.desktop" "$ROOT/usr/share/applications/"
   DESC="NetKVM client: receives keyboard, mouse and USB devices from a NetKVM host"
   DEPS="kmod, sudo, xdg-utils"
+  RECS=""
 fi
 {
   echo "Package: netkvm-$PKG"
@@ -30,6 +32,7 @@ fi
   echo "Architecture: $ARCH"
   echo "Maintainer: daviied <noreply@github.com>"
   echo "Depends: $DEPS"
+  if [ -n "$RECS" ]; then echo "Recommends: $RECS"; fi
   echo "Section: utils"
   echo "Priority: optional"
   echo "Homepage: https://github.com/daviied/netkvm"

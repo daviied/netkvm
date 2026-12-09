@@ -61,13 +61,18 @@ type Welcome struct {
 type Device struct {
 	ID         string `json:"id"`
 	Name       string `json:"name"`
-	Kind       string `json:"kind"` // "input" or "usb"
+	Kind       string `json:"kind"` // "input", "usb" or "gdb"
 	Owner      string `json:"owner"`
 	AttachedTo string `json:"attached_to,omitempty"`
 	Follow     bool   `json:"follow"`
 	VID        string `json:"vid"`
 	PID        string `json:"pid"`
 	Keyboard   bool   `json:"keyboard,omitempty"`
+
+	// GDB mode: ports on the host and server status.
+	GDBPort    int    `json:"gdb_port,omitempty"`
+	SerialPort int    `json:"serial_port,omitempty"`
+	Status     string `json:"status,omitempty"`
 }
 
 type Client struct {
